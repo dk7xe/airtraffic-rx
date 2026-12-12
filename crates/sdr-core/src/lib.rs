@@ -57,10 +57,35 @@ pub struct DongleConfig {
     pub ppm: i32,
 }
 
+/// Ausgabeoptionen. Port 0 = deaktiviert.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct OutputConfig {
+    pub beast_port: u16,
+    pub sbs_port: u16,
+    /// Verzeichnis für `aircraft.json` (wird jede Sekunde aktualisiert)
+    pub json_dir: Option<String>,
+    /// Jede dekodierte Nachricht auf stdout ausgeben
+    pub print: bool,
+}
+
+impl Default for OutputConfig {
+    fn default() -> Self {
+        Self {
+            beast_port: 30005,
+            sbs_port: 30003,
+            json_dir: None,
+            print: false,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct Config {
     pub adsb: Option<DongleConfig>,
     pub ogn: Option<DongleConfig>,
+    #[serde(default)]
+    pub output: OutputConfig,
 }
 
 impl Config {

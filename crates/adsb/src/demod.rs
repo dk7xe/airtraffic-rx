@@ -17,6 +17,8 @@ pub struct RawFrame {
     pub data: [u8; 14],
     /// Sample-Position (Zähler seit Start) – Basis für späteren MLAT-Zeitstempel.
     pub sample_pos: u64,
+    /// Mittlere Pulsstärke der Preamble (0-255), für das Beast-Signalbyte.
+    pub signal: u8,
 }
 
 pub struct Demodulator {
@@ -58,10 +60,11 @@ impl Demodulator {
         let n = self.mags.len();
         let mut i = 0;
         while i + WINDOW <= n {
-            if let Some(data) = try_frame(&self.mags[i..i + WINDOW]) {
+            if let Some((data, signal)) = try_frame(&self.mags[i..i + WINDOW]) {
                 out.push(RawFrame {
                     data,
                     sample_pos: self.consumed + i as u64,
+                    signal,
                 });
                 i += WINDOW;
             } else {
@@ -73,7 +76,7 @@ impl Demodulator {
     }
 }
 
-fn try_frame(w: &[u16]) -> Option<[u8; 14]> {
+fn try_frame(w: &[u16]) -> Option<([u8; 14], u8)> {
     let high_min = HIGH.iter().map(|&k| w[k]).min()?;
     let low_max = LOW.iter().map(|&k| w[k]).max()?;
     if high_min <= low_max {
@@ -95,7 +98,9 @@ fn try_frame(w: &[u16]) -> Option<[u8; 14]> {
         }
     }
     if crc24(&data) == 0 {
-        Some(data)
+        let sum: u32 = HIGH.iter().map(|&k| w[k] as u32).sum();
+        let signal = ((sum / 4) >> 8).min(255) as u8;
+        Some((data, signal))
     } else {
         None
     }

@@ -1,8 +1,12 @@
-use std::path::PathBuf;
+mod net;
 
-use adsb::{decode::decode, demod::Demodulator};
+use std::path::PathBuf;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use adsb::{beast, decode::decode, demod::Demodulator, json, sbs, track::TrackManager};
 use anyhow::{anyhow, Result};
 use clap::{Parser, Subcommand};
+use net::Broadcaster;
 use sdr_core::{read_full, Config, FileSource, IqSource};
 
 #[derive(Parser)]
@@ -15,7 +19,11 @@ struct Cli {
 #[derive(Subcommand)]
 enum Cmd {
     /// ADS-B aus einer mit `rtl_sdr -f 1090000000 -s 2000000` aufgezeichneten Datei dekodieren
-    DecodeFile { path: PathBuf },
+    DecodeFile {
+        path: PathBuf,
+        #[arg(long, default_value_t = 2_000_000)]
+        sample_rate: u32,
+    },
     /// Konfigurationsdatei prüfen
     CheckConfig { path: PathBuf },
     /// Live-Empfang vom ADS-B-Dongle (Build mit `--features rtlsdr`)
@@ -25,10 +33,27 @@ enum Cmd {
     },
 }
 
+/// Ausgabekanäle für dekodierte Nachrichten.
+struct Outputs {
+    beast: Option<Broadcaster>,
+    sbs: Option<Broadcaster>,
+    json_dir: Option<PathBuf>,
+    print: bool,
+}
+
 fn main() -> Result<()> {
     env_logger::init();
     match Cli::parse().cmd {
-        Cmd::DecodeFile { path } => decode_file(path),
+        Cmd::DecodeFile { path, sample_rate } => {
+            let mut src = FileSource::open(path)?;
+            let out = Outputs {
+                beast: None,
+                sbs: None,
+                json_dir: None,
+                print: true,
+            };
+            process_stream(&mut src, sample_rate, &out)
+        }
         Cmd::Run { config } => run(config),
         Cmd::CheckConfig { path } => {
             let cfg = Config::load(&path).map_err(|e| anyhow!("{e}"))?;
@@ -56,6 +81,24 @@ fn run(config: PathBuf) -> Result<()> {
     let adsb_cfg = cfg
         .adsb
         .ok_or_else(|| anyhow!("Abschnitt [adsb] fehlt in {}", config.display()))?;
+
+    let o = &cfg.output;
+    let listen = |port: u16, name: &str| -> Result<Option<Broadcaster>> {
+        if port == 0 {
+            return Ok(None);
+        }
+        let b = Broadcaster::listen(port)
+            .map_err(|e| anyhow!("{name}-Port {port} nicht verfügbar: {e}"))?;
+        log::info!("{name}-Server auf Port {port}");
+        Ok(Some(b))
+    };
+    let out = Outputs {
+        beast: listen(o.beast_port, "Beast")?,
+        sbs: listen(o.sbs_port, "SBS")?,
+        json_dir: o.json_dir.as_ref().map(PathBuf::from),
+        print: o.print,
+    };
+
     let mut src = RtlSdrSource::open(&adsb_cfg)?;
     log::info!(
         "ADS-B-Dongle '{}' geöffnet: {} Hz, {} S/s",
@@ -63,35 +106,80 @@ fn run(config: PathBuf) -> Result<()> {
         adsb_cfg.center_hz,
         adsb_cfg.sample_rate
     );
-    process_stream(&mut src)
+    process_stream(&mut src, adsb_cfg.sample_rate, &out)
 }
 
-fn decode_file(path: PathBuf) -> Result<()> {
-    let mut src = FileSource::open(path)?;
-    process_stream(&mut src)
-}
+/// Liest IQ-Daten bis zum Ende (Datei) bzw. unbegrenzt (Dongle), dekodiert,
+/// führt Tracks und bedient die Ausgabekanäle.
+fn process_stream(src: &mut dyn IqSource, sample_rate: u32, out: &Outputs) -> Result<()> {
+    const TRACK_TIMEOUT_S: f64 = 60.0;
 
-/// Liest IQ-Daten bis zum Ende (Datei) bzw. unbegrenzt (Dongle) und gibt Nachrichten aus.
-fn process_stream(src: &mut dyn IqSource) -> Result<()> {
+    let sr = sample_rate as f64;
     let mut demod = Demodulator::new();
-    let mut buf = vec![0u8; 1 << 18]; // gerade Größe, damit IQ-Paare ausgerichtet bleiben
+    let mut tracks = TrackManager::new();
+    let mut buf = vec![0u8; 1 << 18]; // Vielfaches von 512 und gerade (IQ-Paare)
     let mut frames = Vec::new();
     let mut count = 0u64;
+    let mut bytes_total = 0u64;
+    let mut last_housekeeping = 0.0f64;
 
     loop {
         let n = read_full(src, &mut buf)?;
         if n == 0 {
             break;
         }
+        bytes_total += (n & !1) as u64;
         frames.clear();
         demod.process(&buf[..n & !1], &mut frames);
+
         for f in &frames {
-            if let Some(msg) = decode(&f.data) {
-                count += 1;
+            let Some(msg) = decode(&f.data) else { continue };
+            count += 1;
+            let now = f.sample_pos as f64 / sr;
+
+            if let Some(b) = &out.beast {
+                // 12-MHz-Zeitstempel aus der Sample-Position
+                let ts = (f.sample_pos as f64 * 12_000_000.0 / sr) as u64;
+                b.send(&beast::encode(&f.data, ts, f.signal));
+            }
+            let track = tracks.update(&msg, now);
+            if let Some(b) = &out.sbs {
+                if let Some(line) = sbs::format(&msg, track) {
+                    b.send(line.as_bytes());
+                }
+            }
+            if out.print {
                 println!("{:>12}  {msg}", f.sample_pos);
             }
         }
+
+        let stream_now = (bytes_total / 2) as f64 / sr;
+        if stream_now - last_housekeeping >= 1.0 {
+            last_housekeeping = stream_now;
+            tracks.expire(stream_now, TRACK_TIMEOUT_S);
+            if let Some(dir) = &out.json_dir {
+                if let Err(e) = write_json(dir, &tracks, stream_now, count) {
+                    log::warn!("aircraft.json konnte nicht geschrieben werden: {e}");
+                }
+            }
+        }
     }
-    eprintln!("{count} Nachrichten dekodiert");
+    eprintln!("{count} Nachrichten dekodiert, {} Flugzeuge", tracks.len());
     Ok(())
+}
+
+fn write_json(
+    dir: &std::path::Path,
+    tracks: &TrackManager,
+    stream_now: f64,
+    total: u64,
+) -> std::io::Result<()> {
+    let unix = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs_f64())
+        .unwrap_or(0.0);
+    let text = json::aircraft_json(tracks, unix, stream_now, total);
+    let tmp = dir.join("aircraft.json.tmp");
+    std::fs::write(&tmp, text)?;
+    std::fs::rename(tmp, dir.join("aircraft.json"))
 }

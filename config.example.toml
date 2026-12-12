@@ -6,6 +6,13 @@ sample_rate = 2000000
 gain_tenth_db = 420      # E4000 hat diskrete Stufen (max. 42 dB); weglassen = AGC
 ppm = 0
 
+# Ausgaben (Port 0 = aus)
+[output]
+beast_port = 30005       # Beast-Binär, für readsb/tar1090
+sbs_port = 30003         # SBS-1/BaseStation-Text
+json_dir = "/run/adsl-rx" # aircraft.json; Verzeichnis muss existieren
+print = false
+
 # Dongle 2: OGN + ADS-L bei 868.3 MHz (868.2 / 868.4 MHz im Band)
 [ogn]
 serial = "OGN00001"

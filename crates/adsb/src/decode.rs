@@ -1,5 +1,5 @@
-//! Dekodierung von Extended-Squitter-Nachrichten (DF17/DF18).
-//! TODO: Position (CPR), Höhe, Geschwindigkeit.
+//! Dekodierung von Extended-Squitter-Nachrichten (DF17/DF18):
+//! Kennung, Luftposition (Höhe + CPR-Rohwerte) und Geschwindigkeit.
 
 use std::fmt;
 
@@ -7,6 +7,20 @@ use std::fmt;
 pub enum Kind {
     /// Type Code 1-4: Kennung/Callsign
     Identification { callsign: String },
+    /// Type Code 9-18 (Baro-Höhe) bzw. 20-22 (GNSS): Höhe und CPR-Rohwerte.
+    /// Die Position selbst entsteht erst aus einem even/odd-Paar (siehe `cpr`).
+    AirbornePosition {
+        altitude_ft: Option<i32>,
+        odd: bool,
+        lat_cpr: u32,
+        lon_cpr: u32,
+    },
+    /// Type Code 19, Subtype 1/2 (Geschwindigkeit über Grund)
+    Velocity {
+        speed_kt: Option<f64>,
+        track_deg: Option<f64>,
+        vrate_fpm: Option<i32>,
+    },
     /// Alle anderen Type Codes (noch nicht dekodiert)
     Other { type_code: u8 },
 }
@@ -30,22 +44,84 @@ pub fn decode(frame: &[u8; 14]) -> Option<Message> {
     let icao = ((frame[1] as u32) << 16) | ((frame[2] as u32) << 8) | frame[3] as u32;
     let type_code = frame[4] >> 3;
 
-    let kind = if (1..=4).contains(&type_code) {
-        let mut v: u64 = 0;
-        for &b in &frame[5..11] {
-            v = (v << 8) | b as u64;
-        }
-        let callsign: String = (0..8)
-            .map(|k| CHARSET[((v >> (42 - 6 * k)) & 0x3F) as usize] as char)
-            .collect();
-        Kind::Identification {
-            callsign: callsign.trim_end_matches([' ', '#']).to_string(),
-        }
+    let kind = match type_code {
+        1..=4 => decode_ident(frame),
+        9..=18 | 20..=22 => decode_position(frame, type_code),
+        19 => decode_velocity(frame).unwrap_or(Kind::Other { type_code }),
+        _ => Kind::Other { type_code },
+    };
+    Some(Message { df, icao, kind })
+}
+
+fn decode_ident(frame: &[u8; 14]) -> Kind {
+    let mut v: u64 = 0;
+    for &b in &frame[5..11] {
+        v = (v << 8) | b as u64;
+    }
+    let callsign: String = (0..8)
+        .map(|k| CHARSET[((v >> (42 - 6 * k)) & 0x3F) as usize] as char)
+        .collect();
+    Kind::Identification {
+        callsign: callsign.trim_end_matches([' ', '#']).to_string(),
+    }
+}
+
+fn decode_position(frame: &[u8; 14], type_code: u8) -> Kind {
+    let ac = ((frame[5] as u32) << 4) | ((frame[6] as u32) >> 4); // 12-Bit-Höhenfeld
+    // Nur Baro-Höhe (TC 9-18) mit gesetztem Q-Bit (25-ft-Schritte); Gillham-Code ignoriert.
+    let altitude_ft = if (9..=18).contains(&type_code) && ac & 0x10 != 0 {
+        let n = ((ac & 0x0FE0) >> 1) | (ac & 0x000F);
+        Some(n as i32 * 25 - 1000)
     } else {
-        Kind::Other { type_code }
+        None
+    };
+    let odd = frame[6] & 0x04 != 0;
+    let lat_cpr = (((frame[6] & 0x03) as u32) << 15) | ((frame[7] as u32) << 7) | ((frame[8] as u32) >> 1);
+    let lon_cpr = (((frame[8] & 0x01) as u32) << 16) | ((frame[9] as u32) << 8) | frame[10] as u32;
+    Kind::AirbornePosition {
+        altitude_ft,
+        odd,
+        lat_cpr,
+        lon_cpr,
+    }
+}
+
+fn decode_velocity(frame: &[u8; 14]) -> Option<Kind> {
+    let subtype = frame[4] & 0x07;
+    if subtype != 1 && subtype != 2 {
+        return None; // Subtype 3/4 (Fluggeschwindigkeit) noch nicht unterstützt
+    }
+    let mult = if subtype == 2 { 4.0 } else { 1.0 };
+
+    let ew_sign = (frame[5] >> 2) & 1 != 0;
+    let ew = (((frame[5] & 0x03) as i32) << 8) | frame[6] as i32;
+    let ns_sign = frame[7] >> 7 != 0;
+    let ns = (((frame[7] & 0x7F) as i32) << 3) | ((frame[8] as i32) >> 5);
+
+    let (speed_kt, track_deg) = if ew == 0 || ns == 0 {
+        (None, None)
+    } else {
+        let v_we = ((ew - 1) as f64) * mult * if ew_sign { -1.0 } else { 1.0 };
+        let v_sn = ((ns - 1) as f64) * mult * if ns_sign { -1.0 } else { 1.0 };
+        let speed = (v_we * v_we + v_sn * v_sn).sqrt();
+        let track = v_we.atan2(v_sn).to_degrees().rem_euclid(360.0);
+        (Some(speed), Some(track))
     };
 
-    Some(Message { df, icao, kind })
+    let vr_sign = (frame[8] >> 3) & 1 != 0;
+    let vr = (((frame[8] & 0x07) as i32) << 6) | ((frame[9] as i32) >> 2);
+    let vrate_fpm = if vr == 0 {
+        None
+    } else {
+        let v = (vr - 1) * 64;
+        Some(if vr_sign { -v } else { v })
+    };
+
+    Some(Kind::Velocity {
+        speed_kt,
+        track_deg,
+        vrate_fpm,
+    })
 }
 
 impl fmt::Display for Message {
@@ -53,6 +129,26 @@ impl fmt::Display for Message {
         write!(f, "DF{} ICAO {:06X} ", self.df, self.icao)?;
         match &self.kind {
             Kind::Identification { callsign } => write!(f, "ident {callsign}"),
+            Kind::AirbornePosition {
+                altitude_ft, odd, ..
+            } => {
+                write!(f, "pos {} ", if *odd { "odd" } else { "even" })?;
+                match altitude_ft {
+                    Some(a) => write!(f, "alt {a} ft"),
+                    None => write!(f, "alt ?"),
+                }
+            }
+            Kind::Velocity {
+                speed_kt,
+                track_deg,
+                vrate_fpm,
+            } => write!(
+                f,
+                "vel {:?} kt, track {:?}, vrate {:?} fpm",
+                speed_kt.map(|v| v.round()),
+                track_deg.map(|v| v.round()),
+                vrate_fpm
+            ),
             Kind::Other { type_code } => write!(f, "TC{type_code}"),
         }
     }
@@ -63,12 +159,16 @@ mod tests {
     use super::*;
     use crate::from_hex;
 
-    #[test]
-    fn decodes_identification() {
-        let v = from_hex("8D4840D6202CC371C32CE0576098");
+    fn dec(hex: &str) -> Message {
+        let v = from_hex(hex);
         let mut frame = [0u8; 14];
         frame.copy_from_slice(&v);
-        let msg = decode(&frame).unwrap();
+        decode(&frame).unwrap()
+    }
+
+    #[test]
+    fn decodes_identification() {
+        let msg = dec("8D4840D6202CC371C32CE0576098");
         assert_eq!(msg.icao, 0x4840D6);
         assert_eq!(
             msg.kind,
@@ -76,5 +176,36 @@ mod tests {
                 callsign: "KLM1023".into()
             }
         );
+    }
+
+    #[test]
+    fn decodes_position_fields() {
+        let msg = dec("8D40621D58C382D690C8AC2863A7");
+        assert_eq!(
+            msg.kind,
+            Kind::AirbornePosition {
+                altitude_ft: Some(38000),
+                odd: false,
+                lat_cpr: 93000,
+                lon_cpr: 51372
+            }
+        );
+    }
+
+    #[test]
+    fn decodes_velocity() {
+        let msg = dec("8D485020994409940838175B284F");
+        match msg.kind {
+            Kind::Velocity {
+                speed_kt,
+                track_deg,
+                vrate_fpm,
+            } => {
+                assert!((speed_kt.unwrap() - 159.2).abs() < 0.1);
+                assert!((track_deg.unwrap() - 182.88).abs() < 0.05);
+                assert_eq!(vrate_fpm, Some(-832));
+            }
+            other => panic!("unerwartet: {other:?}"),
+        }
     }
 }
