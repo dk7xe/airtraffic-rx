@@ -1,0 +1,16 @@
+[package]
+name = "rx"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "adsl-rx"
+path = "src/main.rs"
+
+[dependencies]
+sdr-core = { path = "../sdr-core" }
+adsb = { path = "../adsb" }
+anyhow = { workspace = true }
+clap = { workspace = true }
+log = { workspace = true }
+env_logger = { workspace = true }

@@ -1,0 +1,6 @@
+[package]
+name = "adsb"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
