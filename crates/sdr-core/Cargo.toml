@@ -3,6 +3,10 @@ name = "sdr-core"
 version.workspace = true
 edition.workspace = true
 
+[features]
+# Echte Dongles über librtlsdr (benötigt librtlsdr-dev)
+rtlsdr = []
+
 [dependencies]
 serde = { workspace = true }
 toml = { workspace = true }

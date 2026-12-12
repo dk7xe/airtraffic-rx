@@ -7,6 +7,9 @@ edition.workspace = true
 name = "adsl-rx"
 path = "src/main.rs"
 
+[features]
+rtlsdr = ["sdr-core/rtlsdr"]
+
 [dependencies]
 sdr-core = { path = "../sdr-core" }
 adsb = { path = "../adsb" }

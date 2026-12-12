@@ -9,15 +9,25 @@ ADS-B-, OGN- und ADS-L-Empfänger in Rust für Raspberry Pi 3B mit zwei RTL-SDR 
 
 ## Aufbau
 
-- `crates/sdr-core` – IQ-Quellen (Datei; Dongle folgt) und Konfiguration
+- `crates/sdr-core` – IQ-Quellen (Datei, RTL-SDR)  und Konfiguration
 - `crates/adsb` – Demodulator, CRC24, Nachrichtendekodierung
 - `crates/rx` – Binary `adsl-rx`
 
 ## Build (auf dem Pi, 64-bit Raspberry Pi OS)
 
 ```sh
-cargo build --release
+sudo apt install build-essential librtlsdr-dev
+echo 'blacklist dvb_usb_rtl28xxu' | sudo tee /etc/modprobe.d/blacklist-rtl.conf
+rtl_eeprom -d 0 -s ADSB0001   # je Dongle einmalig, Dongle danach neu einstecken
+cargo build --release --features rtlsdr
 cargo test
+```
+
+## Live-Betrieb
+
+```sh
+cp config.example.toml config.toml   # Seriennummern anpassen
+RUST_LOG=info ./target/release/adsl-rx run --config config.toml
 ```
 
 ## Test mit Aufnahme
@@ -31,7 +41,7 @@ rtl_sdr -f 1090000000 -s 2000000 -g 40 -n 20000000 adsb.iq
 
 - [x] IQ-Dateiquelle, Config
 - [x] ADS-B: Demod, CRC, Callsign-Dekodierung
-- [ ] RTL-SDR-Hardwarequelle
+- [x] RTL-SDR-Hardwarequelle (eigenes FFI auf librtlsdr, Feature `rtlsdr`, ungetestet)
 - [ ] ADS-B: CPR-Position, Höhe, Geschwindigkeit, Track-Manager
 - [ ] Beast/SBS-Ausgabe
 - [ ] OGN, ADS-L

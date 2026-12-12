@@ -3,7 +3,7 @@
 serial = "ADSB0001"      # vorher setzen: rtl_eeprom -s ADSB0001
 center_hz = 1090000000
 sample_rate = 2000000
-gain_tenth_db = 496      # 49.6 dB; weglassen = AGC
+gain_tenth_db = 420      # E4000 hat diskrete Stufen (max. 42 dB); weglassen = AGC
 ppm = 0
 
 # Dongle 2: OGN + ADS-L bei 868.3 MHz (868.2 / 868.4 MHz im Band)
@@ -11,5 +11,5 @@ ppm = 0
 serial = "OGN00001"
 center_hz = 868300000
 sample_rate = 2000000
-gain_tenth_db = 400
+gain_tenth_db = 340
 ppm = 0

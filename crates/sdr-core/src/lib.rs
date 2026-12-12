@@ -2,6 +2,9 @@
 //!
 //! IQ-Daten sind wie bei `rtl_sdr` interleaved unsigned 8 Bit (I, Q, I, Q, ...).
 
+#[cfg(feature = "rtlsdr")]
+pub mod rtlsdr;
+
 use serde::Deserialize;
 use std::error::Error;
 use std::fs::File;
