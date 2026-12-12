@@ -1,4 +1,4 @@
 /target
 *.iq
 *.bin
-config.toml
+/config.toml

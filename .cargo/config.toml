@@ -1,0 +1,3 @@
+# Wird nur auf dem Raspberry Pi (aarch64, Cortex-A53) wirksam.
+[target.aarch64-unknown-linux-gnu]
+rustflags = ["-C", "target-cpu=cortex-a53"]
