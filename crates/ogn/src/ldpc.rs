@@ -34,7 +34,8 @@ impl Ldpc {
             .find("LDPC_ParityCheck_n208k160[")
             .ok_or("Tabelle LDPC_ParityCheck_n208k160 nicht gefunden")?;
         let table = &text[start..];
-        let end = table.find("};").ok_or("Tabellenende nicht gefunden")?;
+        // Die Referenz schreibt "} ;": deshalb nur nach dem Semikolon suchen.
+        let end = table.find(';').ok_or("Tabellenende nicht gefunden")?;
 
         let words: Vec<u32> = table[..end]
             .split(|c: char| !c.is_ascii_alphanumeric())
@@ -158,13 +159,58 @@ pub(crate) mod tests {
         assert_eq!(test_code().decode(&[-1.0; BITS]), None);
     }
 
+    /// Gegenprobe mit der echten Referenzdatei: Kodieren mit deren Generatormatrix,
+    /// prüfen mit unserem Decoder. `cargo test -p ogn -- --ignored`
+    #[test]
+    #[ignore = "benoetigt ../../ldpc.cpp"]
+    fn matches_reference_generator() {
+        let text = std::fs::read_to_string("../../ldpc.cpp").unwrap();
+        let code = Ldpc::from_source(&text).unwrap();
+
+        let table = &text[text.find("LDPC_ParityGen_n208k160[").unwrap()..];
+        let gen: Vec<u32> = table[..table.find(';').unwrap()]
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .filter_map(|t| t.strip_prefix("0x"))
+            .map(|h| u32::from_str_radix(h, 16).unwrap())
+            .collect();
+        assert_eq!(gen.len(), CHECKS * 5);
+
+        for seed in 1..50u8 {
+            let mut frame = [0u8; BYTES];
+            for (i, b) in frame[..20].iter_mut().enumerate() {
+                *b = (i as u8).wrapping_mul(seed).wrapping_add(seed ^ 0x5A);
+            }
+            for (k, row) in gen.chunks_exact(5).enumerate() {
+                let ones: u32 = row
+                    .iter()
+                    .enumerate()
+                    .map(|(w, &g)| {
+                        let word = u32::from_le_bytes(frame[4 * w..4 * w + 4].try_into().unwrap());
+                        (word & g).count_ones()
+                    })
+                    .sum();
+                if ones % 2 != 0 {
+                    frame[20 + k / 8] |= 1 << (k % 8);
+                }
+            }
+            assert_eq!(code.decode(&llr(&frame)), Some(frame), "seed {seed}");
+
+            // Drei schwach falsche Bits muessen korrigiert werden.
+            let mut soft = llr(&frame);
+            for i in [3, 77, 190] {
+                soft[i] *= -0.2;
+            }
+            assert_eq!(code.decode(&soft), Some(frame), "Korrektur, seed {seed}");
+        }
+    }
+
     #[test]
     fn parses_table_source() {
         let mut text = String::from("static const uint32_t LDPC_ParityCheck_n208k160[48][7]\n= {\n");
         for _ in 0..CHECKS {
             text.push_str(" { 0x00000003, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000 },\n");
         }
-        text.push_str("} ;\n};");
+        text.push_str("} ;\n");
         let code = Ldpc::from_source(&text).unwrap();
         assert_eq!(code.checks.len(), CHECKS);
         assert_eq!(code.checks[0], vec![0, 1]);
