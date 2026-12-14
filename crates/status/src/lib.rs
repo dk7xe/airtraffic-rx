@@ -5,6 +5,8 @@ pub mod gps;
 pub mod net;
 pub mod screen;
 
+use std::collections::HashMap;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -24,6 +26,13 @@ pub struct Beacon {
     /// Signalstärke 0-255
     pub signal: u8,
     pub received: Instant,
+}
+
+/// Ein verbundener Client eines Datendienstes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Client {
+    pub service: &'static str,
+    pub address: SocketAddr,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -47,6 +56,10 @@ pub struct Status {
     pub wlan_up: bool,
     /// Aktuelle Flugzeugliste im `aircraft.json`-Format (leer = keine Daten)
     pub aircraft_json: String,
+    /// Bestehende TCP-Verbindungen zu den Datendiensten (SBS, Beast)
+    pub clients: Vec<Client>,
+    /// Browser, die die Webseite nutzen: Adresse und letzte Abfrage
+    pub web_viewers: HashMap<IpAddr, Instant>,
     /// OGN-Flugzeuge als JSON-Array (leer = keine)
     pub ogn_json: String,
 }

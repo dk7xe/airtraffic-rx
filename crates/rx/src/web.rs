@@ -6,12 +6,15 @@ use rustls::{ServerConfig, ServerConnection, StreamOwned};
 use serde_json::json;
 use status::{Shared, Status};
 use std::io::{self, Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::{IpAddr, TcpListener, TcpStream};
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const INDEX: &str = include_str!("web/index.html");
+
+/// So lange nach der letzten Abfrage zählt ein Browser als verbunden.
+const VIEWER_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Text auf der Karte, wenn HTTPS gewünscht, aber kein gültiges Zertifikat da ist.
 const NO_CERTIFICATE: &str = "No valid TLS certificate";
@@ -108,17 +111,25 @@ fn serve(
 ) -> io::Result<()> {
     stream.set_read_timeout(Some(Duration::from_secs(3)))?;
     stream.set_write_timeout(Some(Duration::from_secs(3)))?;
+    let peer = stream.peer_addr().ok().map(|a| a.ip());
     match mode {
-        Mode::Http { warn } => handle(&mut stream, None, *warn, shared, fallback),
+        Mode::Http { warn } => handle(&mut stream, peer, None, *warn, shared, fallback),
         Mode::Redirect(port, certificate) => {
             // Bei jeder Anfrage geprüft, damit auch ein Ablauf im Betrieb zählt.
             let valid = certificate.is_valid();
-            handle(&mut stream, valid.then_some(*port), !valid, shared, fallback)
+            handle(
+                &mut stream,
+                peer,
+                valid.then_some(*port),
+                !valid,
+                shared,
+                fallback,
+            )
         }
         Mode::Https(config) => {
             let conn = ServerConnection::new(config.clone()).map_err(io::Error::other)?;
             let mut tls = StreamOwned::new(conn, stream);
-            handle(&mut tls, None, false, shared, fallback)?;
+            handle(&mut tls, peer, None, false, shared, fallback)?;
             tls.conn.send_close_notify();
             tls.flush()
         }
@@ -146,6 +157,7 @@ fn https_location(request: &str, path: &str, port: u16) -> Option<String> {
 
 fn handle<S: Read + Write>(
     stream: &mut S,
+    peer: Option<IpAddr>,
     redirect: Option<u16>,
     warn: bool,
     shared: &Shared,
@@ -184,7 +196,17 @@ fn handle<S: Read + Write>(
         match path.split('?').next().unwrap_or("") {
             "/" | "/index.html" => ("200 OK", "text/html; charset=utf-8", INDEX.to_string()),
             "/data.json" => {
-                let status = shared.lock().unwrap().clone();
+                let status = {
+                    let mut s = shared.lock().unwrap();
+                    let now = Instant::now();
+                    // Nur die Datenabfrage zählt: sie läuft, solange die Seite offen ist.
+                    if let Some(ip) = peer {
+                        s.web_viewers.insert(ip, now);
+                    }
+                    s.web_viewers
+                        .retain(|_, seen| now.duration_since(*seen) < VIEWER_TIMEOUT);
+                    s.clone()
+                };
                 ("200 OK", "application/json", data_json(&status, fallback, warn))
             }
             _ => ("404 Not Found", "text/plain", String::new()),
@@ -217,6 +239,23 @@ fn status_json(s: &Status, now: Instant) -> serde_json::Value {
             "lon": b.lon,
         })
     });
+    let mut viewers: Vec<IpAddr> = s
+        .web_viewers
+        .iter()
+        .filter(|(_, seen)| now.saturating_duration_since(**seen) < VIEWER_TIMEOUT)
+        .map(|(ip, _)| *ip)
+        .collect();
+    viewers.sort();
+    let clients: Vec<_> = s
+        .clients
+        .iter()
+        .map(|c| json!({ "service": c.service, "address": c.address.to_string() }))
+        .chain(
+            viewers
+                .iter()
+                .map(|ip| json!({ "service": "Web", "address": ip.to_string() })),
+        )
+        .collect();
     json!({
         "gps": {
             "connected": g.connected,
@@ -243,6 +282,7 @@ fn status_json(s: &Status, now: Instant) -> serde_json::Value {
             "ipv4": s.ipv4,
             "ipv6": s.ipv6,
             "internet": s.internet,
+            "clients": clients,
         },
     })
 }
@@ -331,6 +371,27 @@ mod tests {
         };
         assert_eq!(warning(true), NO_CERTIFICATE);
         assert!(warning(false).is_null());
+    }
+
+    #[test]
+    fn lists_data_clients_and_recent_browsers() {
+        let mut s = Status::default();
+        s.clients.push(status::Client {
+            service: "SBS",
+            address: "192.168.1.9:50000".parse().unwrap(),
+        });
+        s.web_viewers
+            .insert("192.168.1.5".parse().unwrap(), Instant::now());
+        let clients = status_json(&s, Instant::now())["net"]["clients"].clone();
+        assert_eq!(
+            clients,
+            json!([
+                { "service": "SBS", "address": "192.168.1.9:50000" },
+                { "service": "Web", "address": "192.168.1.5" }
+            ])
+        );
+        let later = status_json(&s, Instant::now() + VIEWER_TIMEOUT);
+        assert_eq!(later["net"]["clients"].as_array().unwrap().len(), 1);
     }
 
     #[test]

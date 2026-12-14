@@ -98,8 +98,10 @@ Map data in the screenshot: © [OpenStreetMap contributors](https://www.openstre
 
 `airtraffic-rx run` serves a map on port 8080: `http://airtraffic-rx.local:8080/`.
 With a valid certificate it is served over HTTPS instead, see below.
-A column to the right of the map shows the same status information as the display (below
-the map on narrow screens). Aircraft with a position appear as symbols, your own station as
+A column to the right of the map shows the status information of the display (below the map
+on narrow screens). The button **Network status** switches the column to a second view with
+the network status of the Pi and the connected clients: programs connected to the SBS or
+Beast port, and browsers that have the web page open. Aircraft with a position appear as symbols, your own station as
 an antenna (GPS position, otherwise `station_lat`/`station_lon` from `[web]`).
 The browser loads Leaflet (unpkg.com) and map tiles (openstreetmap.org) from the internet.
 The server has **no login**: everyone on the local network can also see the station

@@ -17,6 +17,9 @@
   #panel h2 { font-size: 13px; color: #2fd6e0; margin: 12px 0 4px; border-bottom: 1px solid #2a3038; }
   #panel div { line-height: 1.55; }
   #panel.stale { opacity: 0.45; }
+  #switch { width: 100%; margin-top: 6px; padding: 6px; cursor: pointer; font: inherit;
+            color: #f2f2f2; background: #1d232b; border: 1px solid #3a434f; border-radius: 5px; }
+  #switch:hover { background: #28303a; }
   #warning { position: fixed; top: 10px; left: 56px; z-index: 1100; background: #c0182b;
              color: #fff; font-weight: 700; padding: 6px 12px; border-radius: 6px;
              box-shadow: 0 1px 5px #0006; }
@@ -37,7 +40,10 @@
 <body>
 <div id="map"></div>
 <div id="warning" role="alert" hidden></div>
-<aside id="panel">Loading ...</aside>
+<aside id="panel">
+  <button id="switch" type="button">Network status</button>
+  <div id="content">Loading ...</div>
+</aside>
 <script>
 "use strict";
 const map = L.map("map").setView([51, 10], 6);
@@ -139,7 +145,46 @@ function row(text, cls) {
 
 const opt = (v, format) => (v === null || v === undefined ? "-" : format(v));
 
+// Zwei Ansichten der Spalte; #network bleibt beim Neuladen erhalten.
+let networkPage = location.hash === "#network";
+let latest = null;   // [reply, total, onMap] der letzten Abfrage
+
 function panel(reply, total, onMap) {
+  latest = [reply, total, onMap];
+  render();
+}
+
+function render() {
+  document.getElementById("switch").textContent = networkPage ? "Back to overview" : "Network status";
+  if (!latest) return;
+  const [reply, total, onMap] = latest;
+  const out = networkPage ? networkSections(reply.status.net) : overviewSections(reply, total, onMap);
+  document.getElementById("panel").classList.remove("stale");
+  document.getElementById("content").replaceChildren(...out);
+}
+
+document.getElementById("switch").addEventListener("click", () => {
+  networkPage = !networkPage;
+  history.replaceState(null, "", networkPage ? "#network" : location.pathname);
+  render();
+});
+
+function networkSections(n) {
+  const link = up => (up ? "up" : "down");
+  const out = [heading([["NETWORK - "], ["LAN", link(n.lan)], [" - "], ["WLAN", link(n.wlan)]])];
+  out.push(row("Host: " + (n.host || "-")));
+  out.push(row("IPv4: " + (n.ipv4 || "-")));
+  out.push(row("IPv6: " + (n.ipv6 || "-")));
+  out.push(n.internet === null ? row("Internet: checking")
+           : row(n.internet ? "Internet: connected" : "Internet: unreachable", n.internet ? "good" : "bad"));
+
+  out.push(heading([["CONNECTED CLIENTS"]]));
+  if (!n.clients.length) out.push(row("no clients connected"));
+  for (const c of n.clients) out.push(row(c.service + ": " + c.address));
+  return out;
+}
+
+function overviewSections(reply, total, onMap) {
   const s = reply.status;
   const g = s.gps;
   const out = [heading([["GPS"]])];
@@ -177,18 +222,7 @@ function panel(reply, total, onMap) {
     }
   }
 
-  const n = s.net;
-  const link = up => (up ? "up" : "down");
-  out.push(heading([["NETWORK - "], ["LAN", link(n.lan)], [" - "], ["WLAN", link(n.wlan)]]));
-  out.push(row("Host: " + (n.host || "-")));
-  out.push(row("IPv4: " + (n.ipv4 || "-")));
-  out.push(row("IPv6: " + (n.ipv6 || "-")));
-  out.push(n.internet === null ? row("Internet: checking")
-           : row(n.internet ? "Internet: connected" : "Internet: unreachable", n.internet ? "good" : "bad"));
-
-  const element = document.getElementById("panel");
-  element.classList.remove("stale");
-  element.replaceChildren(...out);
+  return out;
 }
 
 function show(reply) {
@@ -238,9 +272,9 @@ async function poll() {
     const response = await fetch("data.json", { cache: "no-store" });
     show(await response.json());
   } catch (e) {
-    const element = document.getElementById("panel");
-    element.classList.add("stale");
-    if (!element.querySelector(".lost")) element.prepend(row("No connection to the receiver", "bad lost"));
+    document.getElementById("panel").classList.add("stale");
+    const content = document.getElementById("content");
+    if (!content.querySelector(".lost")) content.prepend(row("No connection to the receiver", "bad lost"));
   }
   setTimeout(poll, 1000);
 }

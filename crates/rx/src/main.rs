@@ -103,7 +103,9 @@ fn run(config: PathBuf) -> Result<()> {
 
     let shared = Shared::default();
     start_web(&cfg.web, &shared)?;
-    status::net::spawn(shared.clone());
+    let services = [("SBS", o.sbs_port), ("Beast", o.beast_port)];
+    let services = services.into_iter().filter(|s| s.1 != 0).collect();
+    status::net::spawn(shared.clone(), services);
     if cfg.status.gps {
         status::gps::spawn(shared.clone(), cfg.status.gpsd.clone());
     }
