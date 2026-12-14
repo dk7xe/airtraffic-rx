@@ -1,3 +1,4 @@
-# Wird nur auf dem Raspberry Pi (aarch64, Cortex-A53) wirksam.
+# Wird nur auf dem Raspberry Pi 5 (aarch64, Cortex-A76) wirksam.
+# Für einen Pi 3B hier "target-cpu=cortex-a53" setzen.
 [target.aarch64-unknown-linux-gnu]
-rustflags = ["-C", "target-cpu=cortex-a53"]
+rustflags = ["-C", "target-cpu=cortex-a76"]

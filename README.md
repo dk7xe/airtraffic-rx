@@ -1,6 +1,6 @@
 # adsl-rx
 
-ADS-B-, OGN- und ADS-L-Empfänger in Rust für Raspberry Pi 3B mit zwei RTL-SDR (E4000).
+ADS-B-, OGN- und ADS-L-Empfänger in Rust für Raspberry Pi 5 mit zwei RTL-SDR (E4000).
 
 | Dongle | Frequenz | Inhalt |
 |---|---|---|
@@ -13,20 +13,39 @@ ADS-B-, OGN- und ADS-L-Empfänger in Rust für Raspberry Pi 3B mit zwei RTL-SDR 
 - `crates/adsb` – Demodulator, CRC24, Nachrichtendekodierung
 - `crates/rx` – Binary `adsl-rx`
 
-## Build (auf dem Pi, 64-bit Raspberry Pi OS)
+## Einrichtung des Pi
+
+SD-Karte mit dem Raspberry Pi Imager beschreiben: **Raspberry Pi OS Lite (64-bit)**,
+SSH aktivieren. Empfohlen: 27-W-Netzteil (5 V / 5 A) und Active Cooler.
 
 ```sh
-sudo apt install build-essential librtlsdr-dev
+sudo apt update && sudo apt full-upgrade -y
+sudo apt install -y build-essential rtl-sdr librtlsdr-dev
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 echo 'blacklist dvb_usb_rtl28xxu' | sudo tee /etc/modprobe.d/blacklist-rtl.conf
-rtl_eeprom -d 0 -s ADSB0001   # je Dongle einmalig, Dongle danach neu einstecken
-cargo build --release --features rtlsdr
+sudo reboot
+```
+
+Seriennummern einmalig setzen, dabei immer nur **einen** Dongle einstecken
+und ihn danach neu einstecken:
+
+```sh
+rtl_eeprom -d 0 -s ADSB0001   # Dongle für 1090 MHz
+rtl_eeprom -d 0 -s OGN00001   # Dongle für 868 MHz
+```
+
+## Build
+
+```sh
 cargo test
+cargo build --release --features rtlsdr
 ```
 
 ## Live-Betrieb
 
 ```sh
 cp config.example.toml config.toml   # Seriennummern anpassen
+sudo install -d -o "$USER" /run/adsl-rx   # für aircraft.json, nach jedem Neustart nötig
 RUST_LOG=info ./target/release/adsl-rx run --config config.toml
 ```
 
