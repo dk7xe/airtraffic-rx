@@ -5,7 +5,7 @@ members = ["crates/sdr-core", "crates/adsb", "crates/status", "crates/ogn", "cra
 [workspace.package]
 edition = "2021"
 version = "0.1.0"
-license = "MIT"
+license = "BSD-3-Clause"
 
 [workspace.dependencies]
 anyhow = "1"

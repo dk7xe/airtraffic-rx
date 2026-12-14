@@ -2,6 +2,7 @@
 name = "ogn"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 
 [dependencies]
 adsb = { path = "../adsb" }
