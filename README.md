@@ -92,6 +92,10 @@ received.
 
 ## Web map
 
+![Web map with the status column: own station as an antenna, one aircraft, live status](docs/web-map.webp)
+
+Map data in the screenshot: © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
+
 `airtraffic-rx run` serves a map on port 8080: `http://airtraffic-rx.local:8080/`.
 A column to the right of the map shows the same status information as the display (below
 the map on narrow screens). Aircraft with a position appear as symbols, your own station as
