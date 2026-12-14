@@ -295,6 +295,9 @@ dependencies = [
 [[package]]
 name = "ogn"
 version = "0.1.0"
+dependencies = [
+ "adsb",
+]
 
 [[package]]
 name = "once_cell_polyfill"
@@ -375,6 +378,7 @@ dependencies = [
  "log",
  "ogn",
  "sdr-core",
+ "serde_json",
  "status",
 ]
 

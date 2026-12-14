@@ -9,17 +9,31 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
         integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 <style>
-  html, body, #map { height: 100%; margin: 0; }
-  body { font: 13px system-ui, sans-serif; }
-  #info { position: absolute; top: 10px; right: 10px; z-index: 1000; background: #fff;
-          padding: 8px 10px; border-radius: 6px; box-shadow: 0 1px 5px #0006; max-width: 260px; }
+  html, body { height: 100%; margin: 0; }
+  body { font: 13px system-ui, sans-serif; display: flex; }
+  #map { flex: 1; min-width: 0; height: 100%; }
+  #panel { width: 300px; box-sizing: border-box; overflow-y: auto; padding: 4px 12px 12px;
+           background: #111418; color: #f2f2f2; overflow-wrap: anywhere; }
+  #panel h2 { font-size: 13px; color: #2fd6e0; margin: 12px 0 4px; border-bottom: 1px solid #2a3038; }
+  #panel div { line-height: 1.55; }
+  #panel.stale { opacity: 0.45; }
+  .good { color: #45d16b; }
+  .bad { color: #ffa02e; }
+  .up { color: #45d16b; font-weight: 700; }
+  .down { color: #ff4d4d; font-weight: 700; }
+  /* Schmale Bildschirme (Telefon): Status unter der Karte */
+  @media (max-width: 700px) {
+    body { flex-direction: column; }
+    #map { flex: none; height: 60%; }
+    #panel { width: 100%; flex: 1; }
+  }
   .icon { background: none; border: none; }
   .label { font-weight: 600; white-space: nowrap; }
 </style>
 </head>
 <body>
 <div id="map"></div>
-<div id="info">Lade ...</div>
+<aside id="panel">Lade ...</aside>
 <script>
 "use strict";
 const map = L.map("map").setView([51, 10], 6);
@@ -100,6 +114,79 @@ function describe(a) {
   return out;
 }
 
+// Statusspalte: dieselben Angaben wie auf dem Display.
+function heading(parts) {
+  const h = document.createElement("h2");
+  for (const [text, cls] of parts) {
+    const span = document.createElement("span");
+    span.textContent = text;
+    if (cls) span.className = cls;
+    h.appendChild(span);
+  }
+  return h;
+}
+
+function row(text, cls) {
+  const div = document.createElement("div");
+  div.textContent = text;
+  if (cls) div.className = cls;
+  return div;
+}
+
+const opt = (v, format) => (v === null || v === undefined ? "-" : format(v));
+
+function panel(reply, total, onMap) {
+  const s = reply.status;
+  const g = s.gps;
+  const out = [heading([["GPS"]])];
+
+  const fix = !g.connected ? "kein Empfänger" : !g.quality ? "kein Fix" : g.mode === 2 ? "2D-Fix" : "3D-Fix";
+  out.push(row(fix, g.connected && g.quality ? "good" : "bad"));
+  out.push(row("Satelliten: " + g.used + " genutzt / " + g.view + " sichtbar"));
+  out.push(row("Position: " + (g.lat === null || g.lon === null ? "-" : g.lat.toFixed(5) + "  " + g.lon.toFixed(5))));
+  out.push(row("Höhe: " + opt(g.alt_m, v => Math.round(v) + " m")));
+  if (!reply.station) out.push(row("Stationsposition unbekannt", "bad"));
+
+  out.push(heading([["AIRTRAFFIC"]]));
+  out.push(row("ADS-B: " + s.adsb.messages + " Msg, " +
+               (s.adsb.online ? s.adsb.aircraft + " Flugzeuge" : "kein Dongle"),
+               s.adsb.online ? "" : "bad"));
+  out.push(row("OGN: " + opt(s.ogn_messages, v => v + " Msg").replace(/^-$/, "nicht aktiv")));
+  out.push(row("ADS-L: " + opt(s.adsl_messages, v => v + " Msg").replace(/^-$/, "nicht aktiv")));
+  out.push(row("Auf der Karte: " + onMap + " von " + total + " Flugzeugen"));
+
+  out.push(heading([["LETZTES SIGNAL"]]));
+  const b = s.beacon;
+  if (!b) {
+    out.push(row("noch nichts empfangen"));
+  } else {
+    out.push(row([b.protocol, b.id, b.callsign].filter(Boolean).join(" "), "good"));
+    out.push(row(b.kind || "Typ unbekannt", "good"));
+    out.push(row("vor " + b.age_s + " s, Pegel " + b.signal));
+    out.push(row("Höhe: " + opt(b.alt_ft, v => v + " ft")));
+    out.push(row("Geschw.: " + opt(b.speed_kt, v => Math.round(v) + " kt")));
+    out.push(row("Kurs: " + opt(b.track_deg, v => Math.round(v) + "°")));
+    const known = b.lat !== null && b.lon !== null;
+    out.push(row("Position: " + (known ? b.lat.toFixed(4) + "  " + b.lon.toFixed(4) : "-")));
+    if (known && g.lat !== null && g.lon !== null) {
+      out.push(row("Entfernung: " + (map.distance([g.lat, g.lon], [b.lat, b.lon]) / 1000).toFixed(1) + " km"));
+    }
+  }
+
+  const n = s.net;
+  const link = up => (up ? "up" : "down");
+  out.push(heading([["NETZWERK - "], ["LAN", link(n.lan)], [" - "], ["WLAN", link(n.wlan)]]));
+  out.push(row("Host: " + (n.host || "-")));
+  out.push(row("IPv4: " + (n.ipv4 || "-")));
+  out.push(row("IPv6: " + (n.ipv6 || "-")));
+  out.push(n.internet === null ? row("Internet: wird geprüft")
+           : row(n.internet ? "Internet: verbunden" : "Internet: nicht erreichbar", n.internet ? "good" : "bad"));
+
+  const element = document.getElementById("panel");
+  element.classList.remove("stale");
+  element.replaceChildren(...out);
+}
+
 function show(reply) {
   if (reply.station) {
     const pos = [reply.station.lat, reply.station.lon];
@@ -135,13 +222,7 @@ function show(reply) {
     if (!visible.has(hex)) { marker.remove(); planes.delete(hex); }
   }
 
-  const info = [
-    reply.online ? "ADS-B-Empfänger aktiv" : "ADS-B-Dongle nicht verbunden",
-    list.length + " Flugzeuge, " + visible.size + " mit Position",
-    "Nachrichten: " + (reply.data ? reply.data.messages : 0)
-  ];
-  if (!reply.station) info.push("Stationsposition unbekannt (kein GPS-Fix)");
-  document.getElementById("info").replaceChildren(textBox(info));
+  panel(reply, list.length, visible.size);
 }
 
 async function poll() {
@@ -149,7 +230,9 @@ async function poll() {
     const response = await fetch("data.json", { cache: "no-store" });
     show(await response.json());
   } catch (e) {
-    document.getElementById("info").textContent = "Keine Verbindung zum Empfänger";
+    const element = document.getElementById("panel");
+    element.classList.add("stale");
+    if (!element.querySelector(".lost")) element.prepend(row("Keine Verbindung zum Empfänger", "bad lost"));
   }
   setTimeout(poll, 1000);
 }

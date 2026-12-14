@@ -86,6 +86,8 @@ ADS-L folgt der EASA-Spezifikation "ADS-L 4 SRD-860" Issue 2: Traffic-Payload au
 ## Karte im Browser
 
 `adsl-rx run` startet auf Port 8080 eine Karte: `http://airtraffic-rx.local:8080/`.
+Rechts neben der Karte stehen dieselben Statusangaben wie auf dem Display (auf schmalen
+Bildschirmen darunter).
 Flugzeuge mit Position erscheinen als Symbole, die eigene Station als Antenne
 (GPS-Position, sonst `station_lat`/`station_lon` aus `[web]`).
 Der Browser lädt Leaflet (unpkg.com) und Kartenkacheln (openstreetmap.org) aus dem Internet.

@@ -1,10 +1,11 @@
 //! Kleiner HTTP-Server: Kartenseite (`/`) und Live-Daten (`/data.json`).
 
+use serde_json::json;
 use status::{Shared, Status};
 use std::io::{self, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const INDEX: &str = include_str!("web/index.html");
 
@@ -63,7 +64,55 @@ fn handle(mut stream: TcpStream, shared: &Shared, fallback: Option<(f64, f64)>) 
     stream.write_all(body.as_bytes())
 }
 
-/// Stationsposition (GPS, sonst Konfiguration) und aktuelle Flugzeuge.
+/// Dieselben Angaben wie auf dem Display, für die Statusspalte der Webseite.
+fn status_json(s: &Status, now: Instant) -> serde_json::Value {
+    let g = &s.gps;
+    let beacon = s.beacon.as_ref().map(|b| {
+        json!({
+            "protocol": b.protocol,
+            "id": format!("{:06X}", b.id),
+            "callsign": b.callsign,
+            "kind": b.kind,
+            "age_s": now.saturating_duration_since(b.received).as_secs(),
+            "signal": b.signal,
+            "alt_ft": b.alt_ft,
+            "speed_kt": b.speed_kt,
+            "track_deg": b.track_deg,
+            "lat": b.lat,
+            "lon": b.lon,
+        })
+    });
+    json!({
+        "gps": {
+            "connected": g.connected,
+            "quality": g.quality,
+            "mode": g.mode,
+            "used": g.satellites_used,
+            "view": g.satellites_view,
+            "lat": g.lat,
+            "lon": g.lon,
+            "alt_m": g.alt_m,
+        },
+        "adsb": {
+            "online": s.adsb_online,
+            "messages": s.adsb_messages,
+            "aircraft": s.adsb_aircraft,
+        },
+        "ogn_messages": s.ogn_messages,
+        "adsl_messages": s.adsl_messages,
+        "beacon": beacon,
+        "net": {
+            "lan": s.lan_up,
+            "wlan": s.wlan_up,
+            "host": s.hostname,
+            "ipv4": s.ipv4,
+            "ipv6": s.ipv6,
+            "internet": s.internet,
+        },
+    })
+}
+
+/// Stationsposition (GPS, sonst Konfiguration), aktuelle Flugzeuge und Status.
 fn data_json(s: &Status, fallback: Option<(f64, f64)>) -> String {
     let station = match (s.gps.lat, s.gps.lon, fallback) {
         (Some(lat), Some(lon), _) => {
@@ -90,8 +139,9 @@ fn data_json(s: &Status, fallback: Option<(f64, f64)>) -> String {
         &s.ogn_json
     };
     format!(
-        "{{\"station\":{station},\"online\":{},\"data\":{data},\"ogn\":{ogn}}}",
-        s.adsb_online
+        "{{\"station\":{station},\"online\":{},\"data\":{data},\"ogn\":{ogn},\"status\":{}}}",
+        s.adsb_online,
+        status_json(s, Instant::now())
     )
 }
 
@@ -102,7 +152,41 @@ mod tests {
     #[test]
     fn data_without_position() {
         let j = data_json(&Status::default(), None);
-        assert_eq!(j, "{\"station\":null,\"online\":false,\"data\":null,\"ogn\":[]}");
+        assert!(j.starts_with(
+            "{\"station\":null,\"online\":false,\"data\":null,\"ogn\":[],\"status\":{"
+        ));
+    }
+
+    #[test]
+    fn status_matches_display_content() {
+        let now = Instant::now();
+        let s = Status {
+            lan_up: true,
+            ogn_messages: Some(3),
+            hostname: Some("a\"b".into()),
+            beacon: Some(status::Beacon {
+                protocol: "OGN",
+                id: 0xABC,
+                callsign: None,
+                kind: Some("Segelflugzeug"),
+                alt_ft: Some(3000),
+                speed_kt: None,
+                track_deg: None,
+                lat: None,
+                lon: None,
+                signal: 40,
+                received: now,
+            }),
+            ..Status::default()
+        };
+        let text = data_json(&s, None);
+        let j: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let status = &j["status"];
+        assert_eq!(status["beacon"]["id"], "000ABC");
+        assert_eq!(status["ogn_messages"], 3);
+        assert!(status["adsl_messages"].is_null());
+        assert_eq!(status["net"]["lan"], true);
+        assert_eq!(status["net"]["host"], "a\"b");
     }
 
     #[test]
