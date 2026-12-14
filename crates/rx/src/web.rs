@@ -9,31 +9,73 @@ use std::io::{self, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::Arc;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const INDEX: &str = include_str!("web/index.html");
+
+/// Text auf der Karte, wenn HTTPS gewünscht, aber kein gültiges Zertifikat da ist.
+const NO_CERTIFICATE: &str = "No valid TLS certificate";
+
+/// Geladenes Zertifikat samt Gültigkeitszeitraum (Unix-Sekunden).
+pub struct Certificate {
+    pub server: Arc<ServerConfig>,
+    not_before: i64,
+    not_after: i64,
+}
+
+impl Certificate {
+    pub fn is_valid_at(&self, now: i64) -> bool {
+        (self.not_before..=self.not_after).contains(&now)
+    }
+
+    pub fn is_valid(&self) -> bool {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        self.is_valid_at(now)
+    }
+}
 
 /// Was ein Port ausliefert.
 #[derive(Clone)]
 pub enum Mode {
-    Http,
+    /// Karte per HTTP; `warn`: mit Hinweis auf das fehlende Zertifikat
+    Http { warn: bool },
     Https(Arc<ServerConfig>),
-    /// HTTP, das nur auf den HTTPS-Port verweist
-    Redirect(u16),
+    /// Verweist auf den HTTPS-Port, solange das Zertifikat gültig ist. Danach
+    /// (abgelaufen) liefert der Port wieder selbst die Karte, mit Warnhinweis.
+    Redirect(u16, Arc<Certificate>),
 }
 
-/// Liest Zertifikat und Schlüssel (PEM).
-pub fn load_tls(cert: &str, key: &str) -> Result<Arc<ServerConfig>, String> {
+/// Liest Zertifikat und Schlüssel (PEM). Fehler, wenn eine Datei fehlt, unlesbar
+/// ist oder beide nicht zusammenpassen. Die Gültigkeitsdauer prüft
+/// [`Certificate::is_valid`].
+pub fn load_tls(cert: &str, key: &str) -> Result<Certificate, String> {
     let certs = CertificateDer::pem_file_iter(cert)
         .and_then(|i| i.collect::<Result<Vec<_>, _>>())
         .map_err(|e| format!("{cert}: {e}"))?;
+    let leaf = certs.first().ok_or_else(|| format!("{cert}: kein Zertifikat"))?;
+    let (not_before, not_after) = {
+        let (_, parsed) = x509_parser::parse_x509_certificate(leaf.as_ref())
+            .map_err(|e| format!("{cert}: {e}"))?;
+        let validity = parsed.validity();
+        (
+            validity.not_before.timestamp(),
+            validity.not_after.timestamp(),
+        )
+    };
     let key = PrivateKeyDer::from_pem_file(key).map_err(|e| format!("{key}: {e}"))?;
     let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
-    let config = ServerConfig::builder_with_provider(provider)
+    let server = ServerConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
         .and_then(|b| b.with_no_client_auth().with_single_cert(certs, key))
         .map_err(|e| e.to_string())?;
-    Ok(Arc::new(config))
+    Ok(Certificate {
+        server: Arc::new(server),
+        not_before,
+        not_after,
+    })
 }
 
 /// Startet den Server. `fallback` ist die Stationsposition ohne GPS-Fix.
@@ -67,12 +109,16 @@ fn serve(
     stream.set_read_timeout(Some(Duration::from_secs(3)))?;
     stream.set_write_timeout(Some(Duration::from_secs(3)))?;
     match mode {
-        Mode::Http => handle(&mut stream, None, shared, fallback),
-        Mode::Redirect(port) => handle(&mut stream, Some(*port), shared, fallback),
+        Mode::Http { warn } => handle(&mut stream, None, *warn, shared, fallback),
+        Mode::Redirect(port, certificate) => {
+            // Bei jeder Anfrage geprüft, damit auch ein Ablauf im Betrieb zählt.
+            let valid = certificate.is_valid();
+            handle(&mut stream, valid.then_some(*port), !valid, shared, fallback)
+        }
         Mode::Https(config) => {
             let conn = ServerConnection::new(config.clone()).map_err(io::Error::other)?;
             let mut tls = StreamOwned::new(conn, stream);
-            handle(&mut tls, None, shared, fallback)?;
+            handle(&mut tls, None, false, shared, fallback)?;
             tls.conn.send_close_notify();
             tls.flush()
         }
@@ -101,6 +147,7 @@ fn https_location(request: &str, path: &str, port: u16) -> Option<String> {
 fn handle<S: Read + Write>(
     stream: &mut S,
     redirect: Option<u16>,
+    warn: bool,
     shared: &Shared,
     fallback: Option<(f64, f64)>,
 ) -> io::Result<()> {
@@ -120,7 +167,9 @@ fn handle<S: Read + Write>(
 
     if let Some(port) = redirect {
         let head = match https_location(&text, path, port) {
-            Some(url) => format!("308 Permanent Redirect\r\nLocation: {url}"),
+            // Nur vorübergehend: eine dauerhafte Weiterleitung merkt sich der Browser,
+            // auch wenn das Zertifikat später fehlt oder abgelaufen ist.
+            Some(url) => format!("307 Temporary Redirect\r\nLocation: {url}\r\nCache-Control: no-store"),
             None => "400 Bad Request".into(),
         };
         return write!(
@@ -136,7 +185,7 @@ fn handle<S: Read + Write>(
             "/" | "/index.html" => ("200 OK", "text/html; charset=utf-8", INDEX.to_string()),
             "/data.json" => {
                 let status = shared.lock().unwrap().clone();
-                ("200 OK", "application/json", data_json(&status, fallback))
+                ("200 OK", "application/json", data_json(&status, fallback, warn))
             }
             _ => ("404 Not Found", "text/plain", String::new()),
         }
@@ -199,7 +248,7 @@ fn status_json(s: &Status, now: Instant) -> serde_json::Value {
 }
 
 /// Stationsposition (GPS, sonst Konfiguration), aktuelle Flugzeuge und Status.
-fn data_json(s: &Status, fallback: Option<(f64, f64)>) -> String {
+fn data_json(s: &Status, fallback: Option<(f64, f64)>, warn: bool) -> String {
     let station = match (s.gps.lat, s.gps.lon, fallback) {
         (Some(lat), Some(lon), _) => {
             let alt = s
@@ -225,9 +274,10 @@ fn data_json(s: &Status, fallback: Option<(f64, f64)>) -> String {
         &s.ogn_json
     };
     format!(
-        "{{\"station\":{station},\"online\":{},\"data\":{data},\"ogn\":{ogn},\"status\":{}}}",
+        "{{\"station\":{station},\"online\":{},\"data\":{data},\"ogn\":{ogn},\"status\":{},\"warning\":{}}}",
         s.adsb_online,
-        status_json(s, Instant::now())
+        status_json(s, Instant::now()),
+        json!(warn.then_some(NO_CERTIFICATE))
     )
 }
 
@@ -245,9 +295,47 @@ mod tests {
         assert_eq!(https_location("GET / HTTP/1.1\r\n\r\n", "/", 8443), None);
     }
 
+    /// Zertifikat mit dem angegebenen Gültigkeitsjahr-Bereich als Dateien.
+    fn certificate(name: &str, from: i32, to: i32) -> (String, String) {
+        let dir = std::env::temp_dir().join(format!("airtraffic-{}-{name}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let key = rcgen::KeyPair::generate().unwrap();
+        let mut params = rcgen::CertificateParams::new(vec!["pi".to_string()]).unwrap();
+        params.not_before = rcgen::date_time_ymd(from, 1, 1);
+        params.not_after = rcgen::date_time_ymd(to, 1, 1);
+        let cert = params.self_signed(&key).unwrap();
+        let path = |file: &str| dir.join(file).to_string_lossy().into_owned();
+        std::fs::write(path("cert.pem"), cert.pem()).unwrap();
+        std::fs::write(path("key.pem"), key.serialize_pem()).unwrap();
+        (path("cert.pem"), path("key.pem"))
+    }
+
+    #[test]
+    fn certificate_validity() {
+        let load = |(c, k): (String, String)| load_tls(&c, &k);
+        assert!(load(certificate("good", 2000, 2999)).unwrap().is_valid());
+        assert!(!load(certificate("expired", 2000, 2001)).unwrap().is_valid());
+        assert!(!load(certificate("future", 2998, 2999)).unwrap().is_valid());
+        // Fehlende Datei und nicht zusammengehöriges Paar
+        let (cert, _) = certificate("a", 2000, 2999);
+        let (_, other_key) = certificate("b", 2000, 2999);
+        assert!(load_tls(&cert, "gibt-es-nicht.pem").is_err());
+        assert!(load_tls(&cert, &other_key).is_err());
+    }
+
+    #[test]
+    fn warning_only_without_certificate() {
+        let warning = |warn| {
+            let text = data_json(&Status::default(), None, warn);
+            serde_json::from_str::<serde_json::Value>(&text).unwrap()["warning"].clone()
+        };
+        assert_eq!(warning(true), NO_CERTIFICATE);
+        assert!(warning(false).is_null());
+    }
+
     #[test]
     fn data_without_position() {
-        let j = data_json(&Status::default(), None);
+        let j = data_json(&Status::default(), None, false);
         assert!(j.starts_with(
             "{\"station\":null,\"online\":false,\"data\":null,\"ogn\":[],\"status\":{"
         ));
@@ -275,7 +363,7 @@ mod tests {
             }),
             ..Status::default()
         };
-        let text = data_json(&s, None);
+        let text = data_json(&s, None, false);
         let j: serde_json::Value = serde_json::from_str(&text).unwrap();
         let status = &j["status"];
         assert_eq!(status["beacon"]["id"], "000ABC");
@@ -290,7 +378,7 @@ mod tests {
         let mut s = Status::default();
         s.gps.lat = Some(48.5);
         s.gps.lon = Some(11.25);
-        let j = data_json(&s, Some((1.0, 2.0)));
+        let j = data_json(&s, Some((1.0, 2.0)), false);
         assert!(j.contains("\"lat\":48.500000,\"lon\":11.250000,\"source\":\"gps\""));
     }
 }

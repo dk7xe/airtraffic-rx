@@ -109,7 +109,8 @@ impl Default for StatusConfig {
 /// Webserver mit Karte. Port 0 = aus.
 ///
 /// Sind Zertifikat und Schlüssel vorhanden, läuft die Karte per HTTPS auf
-/// `https_port`, und `port` leitet nur dorthin weiter.
+/// `https_port`, und `port` leitet dorthin weiter, solange das Zertifikat gültig
+/// ist. Sonst liefert `port` die Karte per HTTP mit Warnhinweis.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default)]
 pub struct WebConfig {

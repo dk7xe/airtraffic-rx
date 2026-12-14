@@ -17,6 +17,9 @@
   #panel h2 { font-size: 13px; color: #2fd6e0; margin: 12px 0 4px; border-bottom: 1px solid #2a3038; }
   #panel div { line-height: 1.55; }
   #panel.stale { opacity: 0.45; }
+  #warning { position: fixed; top: 10px; left: 56px; z-index: 1100; background: #c0182b;
+             color: #fff; font-weight: 700; padding: 6px 12px; border-radius: 6px;
+             box-shadow: 0 1px 5px #0006; }
   .good { color: #45d16b; }
   .bad { color: #ffa02e; }
   .up { color: #45d16b; font-weight: 700; }
@@ -33,6 +36,7 @@
 </head>
 <body>
 <div id="map"></div>
+<div id="warning" role="alert" hidden></div>
 <aside id="panel">Loading ...</aside>
 <script>
 "use strict";
@@ -188,6 +192,10 @@ function panel(reply, total, onMap) {
 }
 
 function show(reply) {
+  const warning = document.getElementById("warning");
+  warning.textContent = reply.warning || "";
+  warning.hidden = !reply.warning;
+
   if (reply.station) {
     const pos = [reply.station.lat, reply.station.lon];
     if (!station) {

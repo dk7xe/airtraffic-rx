@@ -32,8 +32,9 @@ ppm = 0
 # Map in the browser (port 0 = off)
 [web]
 port = 8080
-# HTTPS is used as soon as both PEM files exist (create them with deploy/make-cert.sh);
-# `port` then only redirects to `https_port`.
+# HTTPS is used when both PEM files exist (create them with deploy/make-cert.sh); `port`
+# redirects to `https_port` as long as the certificate is valid. Otherwise the map is
+# served on `port` with the warning "No valid TLS certificate".
 # https_port = 8443
 # tls_cert = "cert.pem"
 # tls_key = "key.pem"

@@ -97,7 +97,7 @@ received.
 Map data in the screenshot: © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
 
 `airtraffic-rx run` serves a map on port 8080: `http://airtraffic-rx.local:8080/`.
-With a certificate it is served over HTTPS instead, see below.
+With a valid certificate it is served over HTTPS instead, see below.
 A column to the right of the map shows the same status information as the display (below
 the map on narrow screens). Aircraft with a position appear as symbols, your own station as
 an antenna (GPS position, otherwise `station_lat`/`station_lon` from `[web]`).
@@ -114,12 +114,29 @@ sh deploy/make-cert.sh
 systemctl --user restart airtraffic-rx
 ```
 
-The map is then at `https://airtraffic-rx.local:8443/`, and port 8080 only redirects there.
-The browser warns on the first visit because nobody has vouched for the certificate;
-compare the SHA-256 fingerprint printed by the script before you accept it, or import
-`cert.pem` on your devices as trusted. Never share `key.pem`. If the address of the Pi
-changes, delete both files and run the script again. HTTPS encrypts the connection but
-does not add a login.
+The script writes `cert.pem` and `key.pem` (valid for 825 days) for the host name and the
+current addresses of the Pi. You can use your own certificate instead: replace the two
+files, or set `tls_cert` and `tls_key` in `[web]`.
+
+What the program does with it:
+
+| Certificate | Port 8080 (HTTP) | Port 8443 (HTTPS) |
+|---|---|---|
+| valid | redirects to port 8443 | serves the map |
+| missing, unreadable, or key does not match | serves the map with the warning **No valid TLS certificate** | closed |
+| expired or not yet valid | serves the map with the warning **No valid TLS certificate** | serves the map; the browser warns |
+
+The files are read at start, so restart after changing them. The validity period is checked
+on every request: a certificate that expires while the program runs stops the redirect.
+With `https_port = 0` HTTPS is switched off and no warning is shown.
+
+"Valid" means that the files can be loaded, belong together and are within their validity
+period. It does not mean that your browser trusts the certificate: with a self-signed one
+it warns on the first visit. Compare the SHA-256 fingerprint printed by the script before
+you accept it, or import `cert.pem` on your devices as trusted. Never share `key.pem`.
+
+To renew the certificate, or after the address of the Pi has changed, delete both files,
+run the script again and restart. HTTPS encrypts the connection but does not add a login.
 
 ## Autostart
 

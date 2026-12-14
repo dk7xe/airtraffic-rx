@@ -144,7 +144,9 @@ fn run(config: PathBuf) -> Result<()> {
     }
 }
 
-/// HTTPS, sobald Zertifikat und Schlüssel vorhanden sind, sonst HTTP.
+/// Mit Zertifikat läuft die Karte per HTTPS, und `port` leitet dorthin weiter,
+/// solange das Zertifikat gültig ist. Sonst liefert `port` die Karte per HTTP mit
+/// einem Warnhinweis.
 #[cfg(feature = "rtlsdr")]
 fn start_web(cfg: &sdr_core::WebConfig, shared: &Shared) -> Result<()> {
     let fallback = cfg.station_lat.zip(cfg.station_lon);
@@ -152,22 +154,30 @@ fn start_web(cfg: &sdr_core::WebConfig, shared: &Shared) -> Result<()> {
         web::spawn(port, mode, shared.clone(), fallback)
             .map_err(|e| anyhow!("Web-Port {port} nicht verfügbar: {e}"))
     };
-    let has = |file: &str| std::path::Path::new(file).exists();
-    let tls = if cfg.https_port != 0 && (has(&cfg.tls_cert) || has(&cfg.tls_key)) {
+    let certificate = if cfg.https_port != 0 {
         web::load_tls(&cfg.tls_cert, &cfg.tls_key)
-            .map_err(|e| log::error!("HTTPS deaktiviert, die Karte läuft per HTTP: {e}"))
+            .map_err(|e| log::warn!("Kein Zertifikat, Karte per HTTP mit Warnhinweis: {e}"))
             .ok()
     } else {
         None
     };
-    if let Some(tls) = tls {
-        start(cfg.https_port, web::Mode::Https(tls))?;
+    if let Some(certificate) = certificate {
+        start(cfg.https_port, web::Mode::Https(certificate.server.clone()))?;
         log::info!("Karte auf https://0.0.0.0:{}/", cfg.https_port);
+        if !certificate.is_valid() {
+            log::warn!(
+                "Zertifikat {} ist abgelaufen oder noch nicht gültig: keine Weiterleitung",
+                cfg.tls_cert
+            );
+        }
         if cfg.port != 0 {
-            start(cfg.port, web::Mode::Redirect(cfg.https_port))?;
+            let certificate = std::sync::Arc::new(certificate);
+            start(cfg.port, web::Mode::Redirect(cfg.https_port, certificate))?;
         }
     } else if cfg.port != 0 {
-        start(cfg.port, web::Mode::Http)?;
+        // Ohne Warnung nur, wenn HTTPS bewusst abgeschaltet ist.
+        let warn = cfg.https_port != 0;
+        start(cfg.port, web::Mode::Http { warn })?;
         log::info!("Karte auf http://0.0.0.0:{}/", cfg.port);
     }
     Ok(())
