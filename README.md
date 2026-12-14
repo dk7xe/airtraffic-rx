@@ -218,7 +218,7 @@ nautical (NM, ft, kt). The SBS and Beast outputs are not affected.
 ### Proximity warning
 
 The web page shows a popup when an aircraft comes within the set radius of the station and
-within the set height above or below it, once for every aircraft per browser tab. Defaults:
+is not higher above it than the set height (lower aircraft always count), once for every aircraft per browser tab. Defaults:
 5 km and 500 m. If the aircraft or the station has no altitude, the radius alone decides.
 Addresses in the list of ignored addresses (6 hex digits, for example your own tracker)
 never cause a warning. The popup only appears while the page is open. It is an

@@ -78,7 +78,7 @@ impl Position {
 pub struct Warning {
     pub enabled: bool,
     pub radius_km: f64,
-    /// height difference to the station, above or below
+    /// highest height above the station; everything lower counts
     pub height_m: f64,
     /// addresses (6 hex digits) that never cause a warning, e.g. the own tracker
     #[serde(default)]

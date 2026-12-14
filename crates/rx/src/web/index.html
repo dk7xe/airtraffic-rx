@@ -91,7 +91,7 @@
         <legend>Proximity warning</legend>
         <label>Warn about close aircraft <input type="checkbox" name="warn"></label>
         <label><span>Radius (<span data-unit="distance">km</span>)</span> <input type="number" name="radius" min="0" step="any" required></label>
-        <label><span>Height above or below (<span data-unit="height">m</span>)</span> <input type="number" name="height" min="0" step="any" required></label>
+        <label><span>Height up to, above station (<span data-unit="height">m</span>)</span> <input type="number" name="height" min="0" step="any" required></label>
         <label>Ignored addresses <textarea name="ignore" rows="4" spellcheck="false" placeholder="94A156"></textarea></label>
         <p>No warning for these addresses (6 hex digits, one per line), for example your own tracker.</p>
       </fieldset>
@@ -472,7 +472,7 @@ function checkProximity(reply, list) {
     let height = null;
     if (typeof a.alt_baro === "number" && typeof own.alt_m === "number") {
       height = a.alt_baro * 0.3048 - own.alt_m;
-      if (Math.abs(height) > limits.height_m) continue;
+      if (height > limits.height_m) continue;   // anything lower counts
     }
     warned.add(a.hex);
     const difference = height === null ? "height unknown"
