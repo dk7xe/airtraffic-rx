@@ -47,7 +47,11 @@ pub fn parse_report(line: &str, fix: &mut GpsFix) {
             // Manche SKY-Meldungen enthalten nur DOP-Werte: dann Zähler behalten.
             if let Some(sats) = v["satellites"].as_array() {
                 fix.connected = true;
-                fix.satellites_view = sats.len() as u32;
+                // Nur Satelliten mit Signal: gpsd listet auch solche ohne Empfang.
+                fix.satellites_view = sats
+                    .iter()
+                    .filter(|s| s["used"] == true || s["ss"].as_f64().is_some_and(|v| v > 0.0))
+                    .count() as u32;
                 fix.satellites_used =
                     sats.iter().filter(|s| s["used"] == true).count() as u32;
             }
@@ -104,7 +108,7 @@ mod tests {
     fn counts_satellites_and_keeps_them_on_dop_only_report() {
         let mut fix = GpsFix::default();
         parse_report(
-            r#"{"class":"SKY","satellites":[{"PRN":1,"used":true},{"PRN":2,"used":false}]}"#,
+            r#"{"class":"SKY","satellites":[{"PRN":1,"used":true,"ss":30.0},{"PRN":2,"used":false,"ss":20.0},{"PRN":3,"used":false,"ss":0.0}]}"#,
             &mut fix,
         );
         parse_report(r#"{"class":"SKY","hdop":1.2}"#, &mut fix);
