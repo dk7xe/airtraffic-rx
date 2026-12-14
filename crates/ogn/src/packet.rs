@@ -29,9 +29,9 @@ pub enum Details {
         relay: u8,
         /// turn rate in degrees per second
         turn_dps: Option<f64>,
-        /// dilution of precision of the GPS fix (DOP)
-        dop: f64,
-        /// 1 = GPS, 2 = differential GPS
+        /// dilution of precision of the GPS fix (DOP); `None` = not sent
+        dop: Option<f64>,
+        /// 1 = GPS, 2 = differential GPS, 0 = not stated
         fix_quality: u8,
         fix_3d: bool,
         /// standard pressure altitude minus GPS altitude
@@ -128,7 +128,10 @@ pub fn decode(frame: &[u8]) -> Option<Report> {
 
     let time = d0 >> 24 & 0x3F;
     let fix_quality = d0 >> 30;
-    if fix_quality == 0 || time >= 60 {
+    // Some senders (SoftRF) never set the fix quality, so a quality of 0 only counts as
+    // "no GPS fix" if there is no position either.
+    let no_position = d0 & 0xFF_FFFF == 0 && d1 & 0xFF_FFFF == 0;
+    if time >= 60 || (fix_quality == 0 && no_position) {
         return None;
     }
     // unit of the coordinates: 0.0001 arc minutes
@@ -159,7 +162,9 @@ pub fn decode(frame: &[u8]) -> Option<Report> {
         details: Details::Ogn {
             relay: (header >> 28 & 3) as u8,
             turn_dps: (turn != 0x80).then(|| signed_vr_decode(turn, 5) as f64 * 0.1),
-            dop: (10 + vr_decode(d1 >> 24 & 0x3F, 4)) as f64 * 0.1,
+            // The highest code means "unknown".
+            dop: (d1 >> 24 & 0x3F != 0x3F)
+                .then(|| (10 + vr_decode(d1 >> 24 & 0x3F, 4)) as f64 * 0.1),
             fix_quality: fix_quality as u8,
             fix_3d: d1 >> 31 != 0,
             baro_diff_m,
@@ -202,6 +207,39 @@ mod tests {
             let back = vr_decode(vr_encode(v, 8), 8);
             assert!(back.abs_diff(v) <= 4, "{v} -> {back}");
         }
+    }
+
+    /// SoftRF leaves the fix quality at 0 and the DOP at "unknown".
+    #[test]
+    fn accepts_position_without_fix_quality() {
+        let frame = |lat: u32| {
+            let mut header = 0x0094_A156u32 | (3 << 24);
+            if header.count_ones() % 2 != 0 {
+                header |= 1 << 27;
+            }
+            let mut d = [lat | (30 << 24), 0x3F << 24, 100, 15 << 20];
+            let [d0, d1, d2, d3] = &mut d;
+            whiten(d0, d1);
+            whiten(d2, d3);
+            let mut frame = [0u8; 26];
+            frame[..4].copy_from_slice(&header.to_le_bytes());
+            for (i, w) in d.iter().enumerate() {
+                frame[4 + 4 * i..8 + 4 * i].copy_from_slice(&w.to_le_bytes());
+            }
+            frame
+        };
+        let r = decode(&frame((48 * 600_000 / 8) as u32)).unwrap();
+        assert!((r.lat - 48.0).abs() < 1e-4);
+        assert!(matches!(
+            r.details,
+            Details::Ogn {
+                dop: None,
+                fix_quality: 0,
+                ..
+            }
+        ));
+        // without a position it is still a packet without a GPS fix
+        assert_eq!(decode(&frame(0)), None);
     }
 
     #[test]
@@ -248,7 +286,7 @@ mod tests {
         };
         assert_eq!((relay, fix_quality, fix_3d), (0, 1, true));
         assert!((turn_dps.unwrap() - 3.0).abs() < 0.2);
-        assert!((dop - 2.0).abs() < 1e-9);
+        assert!((dop.unwrap() - 2.0).abs() < 1e-9);
         assert_eq!(baro_diff_m, Some(-56));
     }
 }

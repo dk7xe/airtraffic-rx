@@ -176,10 +176,10 @@ fn entry_json(name: &str, e: &Entry) -> Value {
             add("addr_type", label(&["Random", "ICAO", "FLARM", "OGN"], r.address_type));
             add("relay", Some(relay.into()));
             add("turn_rate", turn_dps.map(|v| round(v, 10.0).into()));
-            add("dop", Some(round(dop, 10.0).into()));
+            add("dop", dop.map(|v| round(v, 10.0).into()));
             let kind = if fix_quality == 2 { " DGPS" } else { "" };
             let fix = format!("{}{kind}", if fix_3d { "3D" } else { "2D" });
-            add("fix", Some(fix.into()));
+            add("fix", (fix_quality != 0).then(|| fix.into()));
             add("alt_std", baro_diff_m.map(|d| feet((r.alt_m + d) as f64).into()));
         }
         Details::Adsl {
