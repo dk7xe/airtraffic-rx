@@ -198,7 +198,8 @@ rtl_sdr -f 1090000000 -s 2000000 -g 40 -n 20000000 adsb.iq
 - [x] ADS-B: demodulation, CRC, callsign decoding
 - [x] RTL-SDR hardware source (own FFI bindings to librtlsdr, feature `rtlsdr`)
 - [x] ADS-B: CPR position, altitude, velocity, track manager
-- [x] Beast (30005), SBS-1 (30003), `aircraft.json` (all untested; tar1090 can connect via Beast or JSON)
+- [x] SBS-1 (30003), tested with QGroundControl
+- [x] Beast (30005) and `aircraft.json` for tar1090 and similar programs (not yet tested)
 - [x] OGN, ADS-L (not yet tested with real transmitters)
 
 ## License and sources
