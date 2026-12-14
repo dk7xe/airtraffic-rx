@@ -58,7 +58,7 @@ pub fn load_tls(cert: &str, key: &str) -> Result<Certificate, String> {
     let certs = CertificateDer::pem_file_iter(cert)
         .and_then(|i| i.collect::<Result<Vec<_>, _>>())
         .map_err(|e| format!("{cert}: {e}"))?;
-    let leaf = certs.first().ok_or_else(|| format!("{cert}: kein Zertifikat"))?;
+    let leaf = certs.first().ok_or_else(|| format!("{cert}: no certificate found"))?;
     let (not_before, not_after) = {
         let (_, parsed) = x509_parser::parse_x509_certificate(leaf.as_ref())
             .map_err(|e| format!("{cert}: {e}"))?;

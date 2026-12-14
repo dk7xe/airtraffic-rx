@@ -34,7 +34,7 @@ pub struct RtlSdrSource {
 unsafe impl Send for RtlSdrSource {}
 
 fn err(what: &str, code: c_int) -> io::Error {
-    io::Error::new(io::ErrorKind::Other, format!("librtlsdr: {what} fehlgeschlagen ({code})"))
+    io::Error::new(io::ErrorKind::Other, format!("librtlsdr: {what} failed ({code})"))
 }
 
 fn check(what: &str, code: c_int) -> io::Result<()> {
@@ -50,7 +50,7 @@ impl RtlSdrSource {
     /// und konfiguriert Frequenz, Samplerate, Gain und ppm.
     pub fn open(cfg: &DongleConfig) -> io::Result<Self> {
         let serial = CString::new(cfg.serial.as_str())
-            .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "ungültige Seriennummer"))?;
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "invalid serial number"))?;
 
         // SAFETY: Alle Aufrufe folgen der librtlsdr-API; `dev` wird nur nach
         // erfolgreichem `rtlsdr_open` verwendet und in `Drop` geschlossen.
@@ -59,7 +59,7 @@ impl RtlSdrSource {
             if index < 0 {
                 return Err(io::Error::new(
                     io::ErrorKind::NotFound,
-                    format!("Dongle mit Seriennummer '{}' nicht gefunden ({index})", cfg.serial),
+                    format!("no dongle with serial number '{}' found ({index})", cfg.serial),
                 ));
             }
 
@@ -98,7 +98,7 @@ impl IqSource for RtlSdrSource {
         if len == 0 {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
-                "Puffer muss mindestens 512 Bytes groß sein",
+                "buffer must be at least 512 bytes",
             ));
         }
         let mut n: c_int = 0;

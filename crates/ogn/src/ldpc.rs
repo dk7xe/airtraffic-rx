@@ -32,10 +32,10 @@ impl Ldpc {
     pub fn from_source(text: &str) -> Result<Self, String> {
         let start = text
             .find("LDPC_ParityCheck_n208k160[")
-            .ok_or("Tabelle LDPC_ParityCheck_n208k160 nicht gefunden")?;
+            .ok_or("table LDPC_ParityCheck_n208k160 not found")?;
         let table = &text[start..];
         // Die Referenz schreibt "} ;": deshalb nur nach dem Semikolon suchen.
-        let end = table.find(';').ok_or("Tabellenende nicht gefunden")?;
+        let end = table.find(';').ok_or("end of table not found")?;
 
         let words: Vec<u32> = table[..end]
             .split(|c: char| !c.is_ascii_alphanumeric())
@@ -43,7 +43,7 @@ impl Ldpc {
             .map(|h| u32::from_str_radix(h, 16).map_err(|e| e.to_string()))
             .collect::<Result<_, _>>()?;
         if words.len() != CHECKS * WORDS {
-            return Err(format!("{} statt {} Werte", words.len(), CHECKS * WORDS));
+            return Err(format!("{} values instead of {}", words.len(), CHECKS * WORDS));
         }
         let rows: Vec<[u32; WORDS]> = words
             .chunks_exact(WORDS)
@@ -162,7 +162,7 @@ pub(crate) mod tests {
     /// Gegenprobe mit der echten Referenzdatei: Kodieren mit deren Generatormatrix,
     /// prüfen mit unserem Decoder. `cargo test -p ogn -- --ignored`
     #[test]
-    #[ignore = "benoetigt ../../ldpc.cpp"]
+    #[ignore = "needs ../../ldpc.cpp"]
     fn matches_reference_generator() {
         let text = std::fs::read_to_string("../../ldpc.cpp").unwrap();
         let code = Ldpc::from_source(&text).unwrap();

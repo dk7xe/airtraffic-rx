@@ -38,7 +38,7 @@ impl Framebuffer {
         let path = device
             .map(PathBuf::from)
             .or_else(find_tft)
-            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "kein TFT-Framebuffer"))?;
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no TFT framebuffer"))?;
         let name = path
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
@@ -48,7 +48,7 @@ impl Framebuffer {
         if size != format!("{WIDTH},{HEIGHT}") || (bits != 16 && bits != 32) {
             return Err(io::Error::new(
                 io::ErrorKind::Unsupported,
-                format!("{}: {size} mit {bits} bpp nicht unterstützt", path.display()),
+                format!("{}: {size} at {bits} bpp is not supported", path.display()),
             ));
         }
         let stride = sysfs(&name, "stride").parse().unwrap_or(WIDTH * bits / 8);

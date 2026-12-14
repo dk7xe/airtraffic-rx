@@ -71,7 +71,7 @@ fn main() -> Result<()> {
 #[cfg(not(feature = "rtlsdr"))]
 fn run(_config: PathBuf) -> Result<()> {
     Err(anyhow!(
-        "Ohne Hardware-Unterstützung gebaut: `cargo build --release --features rtlsdr`"
+        "Built without hardware support: `cargo build --release --features rtlsdr`"
     ))
 }
 
@@ -82,7 +82,7 @@ fn run(config: PathBuf) -> Result<()> {
     let cfg = Config::load(&config).map_err(|e| anyhow!("{e}"))?;
     let adsb_cfg = cfg
         .adsb
-        .ok_or_else(|| anyhow!("Abschnitt [adsb] fehlt in {}", config.display()))?;
+        .ok_or_else(|| anyhow!("section [adsb] is missing in {}", config.display()))?;
 
     let o = &cfg.output;
     let listen = |port: u16, name: &str| -> Result<Option<Broadcaster>> {
@@ -90,8 +90,8 @@ fn run(config: PathBuf) -> Result<()> {
             return Ok(None);
         }
         let b = Broadcaster::listen(port)
-            .map_err(|e| anyhow!("{name}-Port {port} nicht verfügbar: {e}"))?;
-        log::info!("{name}-Server auf Port {port}");
+            .map_err(|e| anyhow!("{name} port {port} not available: {e}"))?;
+        log::info!("{name} server on port {port}");
         Ok(Some(b))
     };
     let out = Outputs {
@@ -122,7 +122,7 @@ fn run(config: PathBuf) -> Result<()> {
         match RtlSdrSource::open(&adsb_cfg) {
             Ok(mut src) => {
                 log::info!(
-                    "ADS-B-Dongle '{}' geöffnet: {} Hz, {} S/s",
+                    "ADS-B dongle '{}' opened: {} Hz, {} S/s",
                     adsb_cfg.serial,
                     adsb_cfg.center_hz,
                     adsb_cfg.sample_rate
@@ -131,10 +131,10 @@ fn run(config: PathBuf) -> Result<()> {
                 if let Err(e) =
                     process_stream(&mut src, adsb_cfg.sample_rate, &out, Some(&shared))
                 {
-                    log::error!("ADS-B-Empfang abgebrochen: {e}");
+                    log::error!("ADS-B reception stopped: {e}");
                 }
             }
-            Err(e) => log::error!("ADS-B-Dongle: {e}"),
+            Err(e) => log::error!("ADS-B dongle: {e}"),
         }
         {
             let mut s = shared.lock().unwrap();
@@ -154,21 +154,21 @@ fn start_web(cfg: &sdr_core::WebConfig, shared: &Shared) -> Result<()> {
     let fallback = cfg.station_lat.zip(cfg.station_lon);
     let start = |port: u16, mode: web::Mode| {
         web::spawn(port, mode, shared.clone(), fallback)
-            .map_err(|e| anyhow!("Web-Port {port} nicht verfügbar: {e}"))
+            .map_err(|e| anyhow!("web port {port} not available: {e}"))
     };
     let certificate = if cfg.https_port != 0 {
         web::load_tls(&cfg.tls_cert, &cfg.tls_key)
-            .map_err(|e| log::warn!("Kein Zertifikat, Karte per HTTP mit Warnhinweis: {e}"))
+            .map_err(|e| log::warn!("no certificate, serving the map over HTTP with a warning: {e}"))
             .ok()
     } else {
         None
     };
     if let Some(certificate) = certificate {
         start(cfg.https_port, web::Mode::Https(certificate.server.clone()))?;
-        log::info!("Karte auf https://0.0.0.0:{}/", cfg.https_port);
+        log::info!("map on https://0.0.0.0:{}/", cfg.https_port);
         if !certificate.is_valid() {
             log::warn!(
-                "Zertifikat {} ist abgelaufen oder noch nicht gültig: keine Weiterleitung",
+                "certificate {} has expired or is not yet valid: no redirect",
                 cfg.tls_cert
             );
         }
@@ -180,7 +180,7 @@ fn start_web(cfg: &sdr_core::WebConfig, shared: &Shared) -> Result<()> {
         // Ohne Warnung nur, wenn HTTPS bewusst abgeschaltet ist.
         let warn = cfg.https_port != 0;
         start(cfg.port, web::Mode::Http { warn })?;
-        log::info!("Karte auf http://0.0.0.0:{}/", cfg.port);
+        log::info!("map on http://0.0.0.0:{}/", cfg.port);
     }
     Ok(())
 }
@@ -277,12 +277,12 @@ fn process_stream(
             }
             if let Some(dir) = &out.json_dir {
                 if let Err(e) = write_json(dir, &tracks, stream_now, count) {
-                    log::warn!("aircraft.json konnte nicht geschrieben werden: {e}");
+                    log::warn!("could not write aircraft.json: {e}");
                 }
             }
         }
     }
-    eprintln!("{count} Nachrichten dekodiert, {} Flugzeuge", tracks.len());
+    eprintln!("{count} messages decoded, {} aircraft", tracks.len());
     Ok(())
 }
 

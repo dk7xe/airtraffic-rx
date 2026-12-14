@@ -34,10 +34,10 @@ fn load_code(path: &str) -> Result<Ldpc, String> {
 pub fn spawn(cfg: DongleConfig, shared: Shared) {
     let path = cfg.ldpc_table.clone().unwrap_or_else(|| "ldpc.cpp".into());
     let code = load_code(&path)
-        .map_err(|e| log::warn!("OGN deaktiviert (ADS-L läuft), LDPC-Tabelle fehlt: {e}"))
+        .map_err(|e| log::warn!("OGN disabled (ADS-L still runs), LDPC table missing: {e}"))
         .ok();
     if cfg.sample_rate != SAMPLE_RATE || cfg.center_hz != CENTER_HZ {
-        log::warn!("OGN/ADS-L deaktiviert: benötigt {CENTER_HZ} Hz und {SAMPLE_RATE} S/s");
+        log::warn!("OGN/ADS-L disabled: requires {CENTER_HZ} Hz and {SAMPLE_RATE} S/s");
         return;
     }
     std::thread::spawn(move || run(cfg, code, shared));
@@ -57,13 +57,13 @@ fn run(cfg: DongleConfig, code: Option<Ldpc>, shared: Shared) {
     loop {
         match RtlSdrSource::open(&cfg) {
             Ok(mut src) => {
-                log::info!("OGN-Dongle '{}' geöffnet: {} Hz", cfg.serial, cfg.center_hz);
+                log::info!("OGN dongle '{}' opened: {} Hz", cfg.serial, cfg.center_hz);
                 loop {
                     let n = match read_full(&mut src, &mut buf) {
                         Ok(0) => break,
                         Ok(n) => n,
                         Err(e) => {
-                            log::error!("OGN-Empfang abgebrochen: {e}");
+                            log::error!("OGN reception stopped: {e}");
                             break;
                         }
                     };
@@ -77,7 +77,7 @@ fn run(cfg: DongleConfig, code: Option<Ldpc>, shared: Shared) {
                         };
                         let Some(r) = report else { continue };
                         log::info!(
-                            "{name} {:06X} Kanal {} {} m",
+                            "{name} {:06X} channel {} {} m",
                             r.address,
                             f.channel,
                             r.alt_m
@@ -117,7 +117,7 @@ fn run(cfg: DongleConfig, code: Option<Ldpc>, shared: Shared) {
                     shared.lock().unwrap().ogn_json = to_json(&aircraft);
                 }
             }
-            Err(e) => log::error!("OGN-Dongle: {e}"),
+            Err(e) => log::error!("OGN dongle: {e}"),
         }
         shared.lock().unwrap().ogn_json.clear();
         std::thread::sleep(Duration::from_secs(5));
