@@ -23,6 +23,7 @@ gps = true
 # Dongle 2: OGN + ADS-L bei 868.3 MHz (868.2 / 868.4 MHz im Band)
 [ogn]
 serial = "OGN00001"
+# ldpc_table = "ldpc.cpp"   # LDPC-Prüftabelle, siehe README
 center_hz = 868300000
 sample_rate = 2000000
 gain_tenth_db = 340

@@ -55,6 +55,9 @@ pub struct DongleConfig {
     pub gain_tenth_db: Option<i32>,
     #[serde(default)]
     pub ppm: i32,
+    /// Nur OGN: Pfad zur `ldpc.cpp` der Referenz (Prüftabelle)
+    #[serde(default)]
+    pub ldpc_table: Option<String>,
 }
 
 /// Ausgabeoptionen. Port 0 = deaktiviert.

@@ -47,6 +47,8 @@ pub struct Status {
     pub wlan_up: bool,
     /// Aktuelle Flugzeugliste im `aircraft.json`-Format (leer = keine Daten)
     pub aircraft_json: String,
+    /// OGN-Flugzeuge als JSON-Array (leer = keine)
+    pub ogn_json: String,
 }
 
 pub type Shared = Arc<Mutex<Status>>;

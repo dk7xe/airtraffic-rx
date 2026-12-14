@@ -69,6 +69,18 @@ sudo systemctl restart gpsd chrony
 
 Prüfen: `cgps` (GPS), `chronyc sources` (Zeitquellen).
 
+## OGN (zweiter Dongle)
+
+Die Prüftabelle der Fehlerkorrektur ist nicht Teil dieses Projekts, denn die Referenz
+hat keine Lizenzangabe. Sie wird zur Laufzeit aus deren `ldpc.cpp` gelesen:
+
+```sh
+curl -o ldpc.cpp https://raw.githubusercontent.com/pjalocha/ogn-tracker/main/src/ldpc.cpp
+systemctl --user restart adsl-rx
+```
+
+Ohne die Datei bleibt OGN abgeschaltet. FLARM wird nicht dekodiert.
+
 ## Karte im Browser
 
 `adsl-rx run` startet auf Port 8080 eine Karte: `http://airtraffic-rx.local:8080/`.

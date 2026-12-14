@@ -84,8 +84,13 @@ fn data_json(s: &Status, fallback: Option<(f64, f64)>) -> String {
     } else {
         &s.aircraft_json
     };
+    let ogn = if s.ogn_json.is_empty() {
+        "[]"
+    } else {
+        &s.ogn_json
+    };
     format!(
-        "{{\"station\":{station},\"online\":{},\"data\":{data}}}",
+        "{{\"station\":{station},\"online\":{},\"data\":{data},\"ogn\":{ogn}}}",
         s.adsb_online
     )
 }
@@ -97,7 +102,7 @@ mod tests {
     #[test]
     fn data_without_position() {
         let j = data_json(&Status::default(), None);
-        assert_eq!(j, "{\"station\":null,\"online\":false,\"data\":null}");
+        assert_eq!(j, "{\"station\":null,\"online\":false,\"data\":null,\"ogn\":[]}");
     }
 
     #[test]

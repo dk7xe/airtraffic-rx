@@ -1,4 +1,6 @@
 mod net;
+#[cfg(feature = "rtlsdr")]
+mod ogn_rx;
 #[cfg_attr(not(feature = "rtlsdr"), allow(dead_code))]
 mod web;
 
@@ -78,9 +80,6 @@ fn run(config: PathBuf) -> Result<()> {
     use sdr_core::rtlsdr::RtlSdrSource;
 
     let cfg = Config::load(&config).map_err(|e| anyhow!("{e}"))?;
-    if cfg.ogn.is_some() {
-        log::warn!("[ogn] ist konfiguriert, aber OGN/ADS-L-Empfang ist noch nicht implementiert");
-    }
     let adsb_cfg = cfg
         .adsb
         .ok_or_else(|| anyhow!("Abschnitt [adsb] fehlt in {}", config.display()))?;
@@ -115,6 +114,10 @@ fn run(config: PathBuf) -> Result<()> {
     }
     if cfg.status.display {
         status::fb::spawn(shared.clone(), cfg.status.framebuffer.clone());
+    }
+
+    if let Some(ogn_cfg) = cfg.ogn.clone() {
+        ogn_rx::spawn(ogn_cfg, shared.clone());
     }
 
     // Fällt der Dongle aus, läuft die Anzeige weiter und wir verbinden neu.

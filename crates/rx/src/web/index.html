@@ -84,8 +84,11 @@ function textBox(lines) {
   return box;
 }
 
+function address(a) { return a.hex.replace("ogn-", "").toUpperCase(); }
+function name(a) { return (a.flight || "").trim() || address(a); }
+
 function describe(a) {
-  const out = [(a.flight || "").trim() || a.hex.toUpperCase(), "ICAO " + a.hex.toUpperCase(),
+  const out = [name(a), (a.source === "OGN" ? "OGN " : "ICAO ") + address(a),
                "Typ " + (KINDS[a.category] ? KINDS[a.category][0] : "unbekannt")];
   if (a.alt_baro !== undefined) out.push("Höhe " + a.alt_baro + " ft");
   if (a.gs !== undefined) out.push("Geschw. " + Math.round(a.gs) + " kt");
@@ -111,7 +114,7 @@ function show(reply) {
       reply.station.source === "gps" ? "Position vom GPS" : "Position aus der Konfiguration"]));
   }
 
-  const list = reply.data ? reply.data.aircraft : [];
+  const list = (reply.data ? reply.data.aircraft : []).concat(reply.ogn || []);
   const visible = new Set();
   for (const a of list) {
     if (a.lat === undefined || a.lon === undefined) continue;
@@ -126,7 +129,7 @@ function show(reply) {
     marker.setLatLng([a.lat, a.lon]);
     marker.setIcon(planeIcon(a));
     marker.setPopupContent(textBox(describe(a)));
-    marker.setTooltipContent(textBox([(a.flight || "").trim() || a.hex.toUpperCase()]));
+    marker.setTooltipContent(textBox([name(a)]));
   }
   for (const [hex, marker] of planes) {
     if (!visible.has(hex)) { marker.remove(); planes.delete(hex); }

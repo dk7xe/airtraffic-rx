@@ -2,3 +2,4 @@
 *.iq
 *.bin
 /config.toml
+/ldpc.cpp
