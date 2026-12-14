@@ -260,8 +260,7 @@ rtl_sdr -f 1090000000 -s 2000000 -g 40 -n 20000000 adsb.iq
 - [x] ADS-B: CPR position, altitude, velocity, track manager
 - [x] SBS-1 (30003), tested with QGroundControl
 - [x] Beast (30005) and `aircraft.json` for tar1090 and similar programs (not yet tested)
-- [x] OGN, tested with SoftRF on a LilyGO T-Echo
-- [x] ADS-L (not yet tested with real transmitters)
+- [x] OGN and ADS-L, tested with SoftRF on a LilyGO T-Echo
 
 ## License and sources
 
