@@ -2,6 +2,10 @@ mod net;
 #[cfg(feature = "rtlsdr")]
 mod ogn_rx;
 #[cfg_attr(not(feature = "rtlsdr"), allow(dead_code))]
+mod airspace;
+#[cfg_attr(not(feature = "rtlsdr"), allow(dead_code))]
+mod settings;
+#[cfg_attr(not(feature = "rtlsdr"), allow(dead_code))]
 mod web;
 
 use std::path::PathBuf;
@@ -28,6 +32,11 @@ enum Cmd {
         path: PathBuf,
         #[arg(long, default_value_t = 2_000_000)]
         sample_rate: u32,
+    },
+    /// Set the password for changing settings in the web interface
+    SetPassword {
+        #[arg(short, long, default_value = "config.toml")]
+        config: PathBuf,
     },
     /// Check a configuration file
     CheckConfig { path: PathBuf },
@@ -60,12 +69,51 @@ fn main() -> Result<()> {
             process_stream(&mut src, sample_rate, &out, None)
         }
         Cmd::Run { config } => run(config),
+        Cmd::SetPassword { config } => set_password(&config),
         Cmd::CheckConfig { path } => {
             let cfg = Config::load(&path).map_err(|e| anyhow!("{e}"))?;
             println!("{cfg:#?}");
             Ok(())
         }
     }
+}
+
+/// Directory of the configuration file: `settings.json` and `password.hash` live there.
+fn directory(config: &std::path::Path) -> PathBuf {
+    match config.parent() {
+        Some(dir) if !dir.as_os_str().is_empty() => dir.to_path_buf(),
+        _ => PathBuf::from("."),
+    }
+}
+
+/// Reads the password twice from standard input, without showing it on a terminal.
+fn set_password(config: &std::path::Path) -> Result<()> {
+    use std::io::{BufRead, IsTerminal};
+
+    let terminal = std::io::stdin().is_terminal();
+    let echo = |on: bool| {
+        if terminal {
+            let mode = if on { "echo" } else { "-echo" };
+            let _ = std::process::Command::new("stty").arg(mode).status();
+        }
+    };
+    let ask = |prompt: &str| -> Result<String> {
+        eprint!("{prompt}: ");
+        echo(false);
+        let mut line = String::new();
+        let read = std::io::stdin().lock().read_line(&mut line);
+        echo(true);
+        eprintln!();
+        read?;
+        Ok(line.trim_end_matches(['\r', '\n']).to_string())
+    };
+    let first = ask("New password")?;
+    if ask("Repeat password")? != first {
+        return Err(anyhow!("the two entries differ"));
+    }
+    settings::set_password(&directory(config), &first).map_err(|e| anyhow!("{e}"))?;
+    eprintln!("Password saved.");
+    Ok(())
 }
 
 #[cfg(not(feature = "rtlsdr"))]
@@ -79,7 +127,11 @@ fn run(_config: PathBuf) -> Result<()> {
 fn run(config: PathBuf) -> Result<()> {
     use sdr_core::rtlsdr::RtlSdrSource;
 
-    let cfg = Config::load(&config).map_err(|e| anyhow!("{e}"))?;
+    let mut cfg = Config::load(&config).map_err(|e| anyhow!("{e}"))?;
+    // Settings made in the web interface override the configuration file.
+    let defaults = settings::Settings::from_config(&cfg);
+    let store = std::sync::Arc::new(settings::Store::open(&directory(&config), defaults));
+    store.get().apply(&mut cfg);
     let adsb_cfg = cfg
         .adsb
         .ok_or_else(|| anyhow!("section [adsb] is missing in {}", config.display()))?;
@@ -102,7 +154,8 @@ fn run(config: PathBuf) -> Result<()> {
     };
 
     let shared = Shared::default();
-    start_web(&cfg.web, &shared)?;
+    store.get().show_on(&mut shared.lock().unwrap());
+    start_web(&cfg.web, &shared, &store)?;
     let services = [("SBS", o.sbs_port), ("Beast", o.beast_port)];
     let services = services.into_iter().filter(|s| s.1 != 0).collect();
     status::net::spawn(shared.clone(), services);
@@ -150,10 +203,13 @@ fn run(config: PathBuf) -> Result<()> {
 /// long as the certificate is valid. Otherwise `port` serves the map over HTTP with
 /// a warning.
 #[cfg(feature = "rtlsdr")]
-fn start_web(cfg: &sdr_core::WebConfig, shared: &Shared) -> Result<()> {
-    let fallback = cfg.station_lat.zip(cfg.station_lon);
+fn start_web(
+    cfg: &sdr_core::WebConfig,
+    shared: &Shared,
+    store: &std::sync::Arc<settings::Store>,
+) -> Result<()> {
     let start = |port: u16, mode: web::Mode| {
-        web::spawn(port, mode, shared.clone(), fallback)
+        web::spawn(port, mode, shared.clone(), store.clone())
             .map_err(|e| anyhow!("web port {port} not available: {e}"))
     };
     let certificate = if cfg.https_port != 0 {

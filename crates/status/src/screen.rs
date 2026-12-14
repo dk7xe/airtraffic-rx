@@ -70,6 +70,38 @@ fn opt<T>(v: Option<T>, f: impl Fn(T) -> String) -> String {
     v.map(f).unwrap_or_else(|| "-".into())
 }
 
+fn height_m(metres: f64, metric: bool) -> String {
+    if metric {
+        format!("{metres:.0} m")
+    } else {
+        format!("{:.0} ft", metres / 0.3048)
+    }
+}
+
+fn height_ft(feet: i32, metric: bool) -> String {
+    if metric {
+        format!("{:.0} m", f64::from(feet) * 0.3048)
+    } else {
+        format!("{feet} ft")
+    }
+}
+
+fn speed(knots: f64, metric: bool) -> String {
+    if metric {
+        format!("{:.0} km/h", knots * 1.852)
+    } else {
+        format!("{knots:.0} kt")
+    }
+}
+
+fn distance(km: f64, metric: bool) -> String {
+    if metric {
+        format!("{km:.1} km")
+    } else {
+        format!("{:.1} NM", km / 1.852)
+    }
+}
+
 /// A piece of text in one colour; a line consists of one or more of them.
 pub type Row = Vec<(Style, String)>;
 
@@ -97,7 +129,7 @@ pub fn lines(s: &Status, now: Instant) -> Vec<Row> {
         (Some(la), Some(lo)) => out.push((Normal, format!("Pos {la:.5}  {lo:.5}"))),
         _ => out.push((Normal, "Pos -".into())),
     }
-    out.push((Normal, format!("Alt {}", opt(g.alt_m, |a| format!("{a:.0} m")))));
+    out.push((Normal, format!("Alt {}", opt(g.alt_m, |a| height_m(a, s.metric)))));
 
     out.push((Header, "AIRTRAFFIC".into()));
     if s.adsb_online {
@@ -138,14 +170,15 @@ pub fn lines(s: &Status, now: Instant) -> Vec<Row> {
                 Normal,
                 format!(
                     "Alt {}  GS {}  Trk {}",
-                    opt(b.alt_ft, |v| format!("{v} ft")),
-                    opt(b.speed_kt, |v| format!("{v:.0} kt")),
+                    opt(b.alt_ft, |v| height_ft(v, s.metric)),
+                    opt(b.speed_kt, |v| speed(v, s.metric)),
                     opt(b.track_deg, |v| format!("{v:.0}°")),
                 ),
             ));
-            let dist = match (g.lat, g.lon, b.lat, b.lon) {
-                (Some(a), Some(o), Some(la), Some(lo)) => {
-                    format!("  {:.1} km", distance_km(a, o, la, lo))
+            let own = s.fixed_position.or(g.lat.zip(g.lon));
+            let dist = match (own, b.lat, b.lon) {
+                (Some((a, o)), Some(la), Some(lo)) => {
+                    format!("  {}", distance(distance_km(a, o, la, lo), s.metric))
                 }
                 _ => String::new(),
             };
@@ -240,12 +273,23 @@ mod tests {
         };
         s.gps.lat = Some(-48.0);
         s.gps.lon = Some(-111.0);
+        s.metric = true;
         let l = lines(&s, now);
         assert!(l.len() * LINE_HEIGHT as usize <= HEIGHT);
         for row in &l {
             let chars: usize = row.iter().map(|(_, t)| t.chars().count()).sum();
             assert!(chars * 7 + 3 <= WIDTH, "too long: {row:?}");
         }
+    }
+
+    #[test]
+    fn values_in_both_unit_systems() {
+        assert_eq!(height_ft(1000, true), "305 m");
+        assert_eq!(height_ft(1000, false), "1000 ft");
+        assert_eq!(height_m(304.8, false), "1000 ft");
+        assert_eq!(speed(100.0, true), "185 km/h");
+        assert_eq!(distance(1.852, false), "1.0 NM");
+        assert_eq!(distance(1.852, true), "1.9 km");
     }
 
     #[test]

@@ -38,6 +38,10 @@ pub struct Client {
 #[derive(Debug, Clone, Default)]
 pub struct Status {
     pub gps: gps::GpsFix,
+    /// position set by the user that replaces the GPS position
+    pub fixed_position: Option<(f64, f64)>,
+    /// show km, m and km/h instead of nautical miles, feet and knots
+    pub metric: bool,
     /// the 1090 MHz dongle delivers data
     pub adsb_online: bool,
     pub adsb_messages: u64,

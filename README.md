@@ -162,8 +162,9 @@ the network status of the Pi and the connected clients: programs connected to th
 Beast port, and browsers that have the web page open. Aircraft with a position appear as symbols, your own station as
 an antenna (GPS position, otherwise `station_lat`/`station_lon` from `[web]`).
 The browser loads Leaflet (unpkg.com) and map tiles (openstreetmap.org) from the internet.
-The server has **no login**: everyone on the local network can also see the station
-position. Do not forward the port to the internet.
+Looking at the pages needs **no login**: everyone on the local network can also see the
+station position. Only changing the [settings](#settings) needs a password. Do not forward
+the port to the internet.
 
 ### Aircraft list
 
@@ -186,6 +187,52 @@ The squawk comes from the ADS-B status message or from replies to radar interrog
 aircraft that are already known from ADS-B, and a code must be received twice in a row. It
 is therefore often shown a while after the aircraft has appeared, or not at all if no radar
 is interrogating it.
+
+### Settings
+
+The button **Settings** opens a page for:
+
+| Group | Settings |
+|---|---|
+| Proximity warning | on/off, radius, height, ignored addresses |
+| Station position | GPS or a fixed position (latitude, longitude, altitude) |
+| Reception | gain and frequency correction (ppm) of both dongles, OGN/ADS-L on/off |
+| Display | units, TFT status display on/off |
+
+Changes need a password and are only accepted over [HTTPS](#https). Set the password once
+on the Pi, in the project directory (at least 8 characters, the input is not shown):
+
+```sh
+./target/release/airtraffic-rx set-password
+```
+
+The page never writes `config.toml`. It stores its values in `settings.json` next to it,
+and these override the configuration file; delete `settings.json` to go back. The password
+is stored as a salted hash in `password.hash`. After five wrong passwords further attempts
+are refused for a minute. Changes of reception or display restart the program (under
+systemd it comes back by itself); all other changes apply at once.
+
+**Units** switches the web page and the TFT display between metric (km, m, km/h) and
+nautical (NM, ft, kt). The SBS and Beast outputs are not affected.
+
+### Proximity warning
+
+The web page shows a popup when an aircraft comes within the set radius of the station and
+within the set height above or below it, once for every aircraft per browser tab. Defaults:
+5 km and 500 m. If the aircraft or the station has no altitude, the radius alone decides.
+Addresses in the list of ignored addresses (6 hex digits, for example your own tracker)
+never cause a warning. The popup only appears while the page is open. It is an
+information for the ground station, **not a collision warning system**.
+
+### Airspaces
+
+The box **Airspaces** on the map shows or hides airspaces; a click on an area shows its
+name, class and limits. The data is not part of this project: put a file in
+[OpenAir format](http://www.winpilot.com/UsersGuide/UserAirspace.asp) as `airspace.txt`
+next to `config.toml`. For Germany the DAeC publishes one free of charge:
+[Luftraumdaten](https://www.daec.de/fachbereiche/luftraum-flugsicherheit-betrieb/luftraumdaten/).
+Check its terms of use, and replace the file when a new one is published. Do not use the
+map for navigation.
 
 ### HTTPS
 

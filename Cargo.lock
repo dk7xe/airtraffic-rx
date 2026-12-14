@@ -726,6 +726,7 @@ version = "0.1.0"
 dependencies = [
  "adsb",
  "anyhow",
+ "aws-lc-rs",
  "clap",
  "env_logger",
  "log",
@@ -733,6 +734,7 @@ dependencies = [
  "rcgen",
  "rustls",
  "sdr-core",
+ "serde",
  "serde_json",
  "status",
  "x509-parser",

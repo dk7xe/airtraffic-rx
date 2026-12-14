@@ -4,3 +4,6 @@
 /config.toml
 /ldpc.cpp
 *.pem
+/settings.json
+/password.hash
+/airspace.txt

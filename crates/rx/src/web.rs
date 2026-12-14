@@ -1,8 +1,12 @@
-//! Small web server: map page (`/`) and live data (`/data.json`), over HTTP
-//! or HTTPS.
+//! Small web server: map page (`/`), live data (`/data.json`) and settings
+//! (`/settings`), over HTTP or HTTPS. Settings can only be changed over HTTPS.
+
+use crate::airspace;
+use crate::settings::{SaveError, Settings, Source, Store, GAINS};
 
 use rustls::pki_types::{pem::PemObject, CertificateDer, PrivateKeyDer};
 use rustls::{ServerConfig, ServerConnection, StreamOwned};
+use serde::Deserialize;
 use serde_json::json;
 use status::{Shared, Status};
 use std::io::{self, Read, Write};
@@ -12,6 +16,9 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const INDEX: &str = include_str!("web/index.html");
+
+/// Largest accepted request body.
+const MAX_BODY: usize = 4096;
 
 /// A browser counts as connected for this long after its last request.
 const VIEWER_TIMEOUT: Duration = Duration::from_secs(10);
@@ -81,20 +88,16 @@ pub fn load_tls(cert: &str, key: &str) -> Result<Certificate, String> {
     })
 }
 
-/// Starts the server. `fallback` is the station position without a GPS fix.
-pub fn spawn(
-    port: u16,
-    mode: Mode,
-    shared: Shared,
-    fallback: Option<(f64, f64)>,
-) -> io::Result<()> {
+/// Starts the server.
+pub fn spawn(port: u16, mode: Mode, shared: Shared, store: Arc<Store>) -> io::Result<()> {
     let listener = TcpListener::bind(("0.0.0.0", port))?;
     thread::spawn(move || {
         for stream in listener.incoming().flatten() {
             let shared = shared.clone();
             let mode = mode.clone();
+            let store = store.clone();
             thread::spawn(move || {
-                if let Err(e) = serve(stream, &mode, &shared, fallback) {
+                if let Err(e) = serve(stream, &mode, &shared, &store) {
                     log::debug!("HTTP: {e}");
                 }
             });
@@ -107,29 +110,27 @@ fn serve(
     mut stream: TcpStream,
     mode: &Mode,
     shared: &Shared,
-    fallback: Option<(f64, f64)>,
+    store: &Store,
 ) -> io::Result<()> {
     stream.set_read_timeout(Some(Duration::from_secs(3)))?;
     stream.set_write_timeout(Some(Duration::from_secs(3)))?;
     let peer = stream.peer_addr().ok().map(|a| a.ip());
     match mode {
-        Mode::Http { warn } => handle(&mut stream, peer, None, *warn, shared, fallback),
+        Mode::Http { warn } => {
+            let request = Connection { peer, secure: false, warn: *warn };
+            handle(&mut stream, &request, None, shared, store)
+        }
         Mode::Redirect(port, certificate) => {
             // Checked on every request, so that expiry during operation counts too.
             let valid = certificate.is_valid();
-            handle(
-                &mut stream,
-                peer,
-                valid.then_some(*port),
-                !valid,
-                shared,
-                fallback,
-            )
+            let request = Connection { peer, secure: false, warn: !valid };
+            handle(&mut stream, &request, valid.then_some(*port), shared, store)
         }
         Mode::Https(config) => {
             let conn = ServerConnection::new(config.clone()).map_err(io::Error::other)?;
             let mut tls = StreamOwned::new(conn, stream);
-            handle(&mut tls, peer, None, false, shared, fallback)?;
+            let request = Connection { peer, secure: true, warn: false };
+            handle(&mut tls, &request, None, shared, store)?;
             tls.conn.send_close_notify();
             tls.flush()
         }
@@ -155,25 +156,126 @@ fn https_location(request: &str, path: &str, port: u16) -> Option<String> {
     (valid && path.starts_with('/')).then(|| format!("https://{host}:{port}{path}"))
 }
 
+/// What is known about the connection of a request.
+struct Connection {
+    peer: Option<IpAddr>,
+    secure: bool,
+    /// show the warning about the missing certificate
+    warn: bool,
+}
+
+fn header<'a>(head: &'a str, name: &str) -> Option<&'a str> {
+    head.lines().skip(1).find_map(|line| {
+        let (n, value) = line.split_once(':')?;
+        n.eq_ignore_ascii_case(name).then(|| value.trim())
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Change {
+    password: String,
+    settings: Settings,
+}
+
+/// The current settings and whether they can be changed on this connection.
+fn settings_json(store: &Store, secure: bool) -> String {
+    let reason = if !secure {
+        Some("Open this page over HTTPS to change the settings.")
+    } else if !store.has_password() {
+        Some("No password is set. Run `airtraffic-rx set-password` on the Pi.")
+    } else {
+        None
+    };
+    json!({
+        "settings": store.get(),
+        "editable": reason.is_none(),
+        "reason": reason,
+        "gains": GAINS,
+    })
+    .to_string()
+}
+
+/// Answer to a change request: status line, JSON body and whether to restart.
+fn change_settings(
+    head: &str,
+    body: &[u8],
+    connection: &Connection,
+    store: &Store,
+    shared: &Shared,
+) -> (&'static str, String, bool) {
+    let error = |code, text: &str| (code, json!({ "error": text }).to_string(), false);
+    if !connection.secure {
+        return error("403 Forbidden", "settings can only be changed over HTTPS");
+    }
+    // A form on a foreign web page cannot send this content type.
+    if !header(head, "content-type").is_some_and(|t| t.starts_with("application/json")) {
+        return error("415 Unsupported Media Type", "expected JSON");
+    }
+    let Ok(change) = serde_json::from_slice::<Change>(body) else {
+        return error("400 Bad Request", "incomplete or unreadable settings");
+    };
+    match store.save(&change.password, change.settings) {
+        Ok(restart) => {
+            store.get().show_on(&mut shared.lock().unwrap());
+            log::info!("settings changed in the web interface");
+            // Under systemd (Restart=always) the program comes back by itself.
+            let automatic = std::env::var_os("INVOCATION_ID").is_some();
+            let state = match (restart, automatic) {
+                (false, _) => "none",
+                (true, true) => "now",
+                (true, false) => "manual",
+            };
+            (
+                "200 OK",
+                json!({ "restart": state }).to_string(),
+                restart && automatic,
+            )
+        }
+        Err(SaveError::WrongPassword) => error("403 Forbidden", "wrong password"),
+        Err(SaveError::TooManyAttempts) => error(
+            "429 Too Many Requests",
+            "too many wrong passwords, wait a minute",
+        ),
+        Err(SaveError::NoPassword) => error("409 Conflict", "no password is set on the Pi"),
+        Err(SaveError::Invalid(what)) => error("400 Bad Request", &what),
+        Err(SaveError::Io(what)) => error("500 Internal Server Error", &what),
+    }
+}
+
 fn handle<S: Read + Write>(
     stream: &mut S,
-    peer: Option<IpAddr>,
+    connection: &Connection,
     redirect: Option<u16>,
-    warn: bool,
     shared: &Shared,
-    fallback: Option<(f64, f64)>,
+    store: &Store,
 ) -> io::Result<()> {
-    // Only the request head is read (8 KiB at most).
+    // Request head (8 KiB at most), then a body of at most `MAX_BODY` bytes.
     let mut request = Vec::new();
     let mut chunk = [0u8; 1024];
-    while !request.windows(4).any(|w| w == b"\r\n\r\n") && request.len() < 8192 {
+    let end_of_head = |r: &[u8]| r.windows(4).position(|w| w == b"\r\n\r\n").map(|i| i + 4);
+    while end_of_head(&request).is_none() && request.len() < 8192 {
         let n = stream.read(&mut chunk)?;
         if n == 0 {
             break;
         }
         request.extend_from_slice(&chunk[..n]);
     }
+    let start = end_of_head(&request).unwrap_or(request.len());
+    let mut body = request.split_off(start);
     let text = String::from_utf8_lossy(&request);
+    let length = header(&text, "content-length")
+        .and_then(|v| v.parse::<usize>().ok())
+        .unwrap_or(0);
+    if length <= MAX_BODY {
+        while body.len() < length {
+            let n = stream.read(&mut chunk)?;
+            if n == 0 {
+                break;
+            }
+            body.extend_from_slice(&chunk[..n]);
+        }
+    }
     let mut parts = text.split_whitespace();
     let (method, path) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
 
@@ -190,25 +292,46 @@ fn handle<S: Read + Write>(
         );
     }
 
-    let (code, mime, body) = if method != "GET" {
+    let route = path.split('?').next().unwrap_or("");
+    let mut restart = false;
+    let (code, mime, body) = if method == "POST" && route == "/settings" {
+        let (code, answer, again) = if length > MAX_BODY {
+            ("413 Payload Too Large", String::new(), false)
+        } else {
+            change_settings(&text, &body, connection, store, shared)
+        };
+        restart = again;
+        (code, "application/json", answer)
+    } else if method != "GET" {
         ("405 Method Not Allowed", "text/plain", String::new())
     } else {
-        match path.split('?').next().unwrap_or("") {
+        match route {
             "/" | "/index.html" => ("200 OK", "text/html; charset=utf-8", INDEX.to_string()),
             "/data.json" => {
                 let status = {
                     let mut s = shared.lock().unwrap();
                     let now = Instant::now();
                     // Only the data request counts: it runs as long as the page is open.
-                    if let Some(ip) = peer {
+                    if let Some(ip) = connection.peer {
                         s.web_viewers.insert(ip, now);
                     }
                     s.web_viewers
                         .retain(|_, seen| now.duration_since(*seen) < VIEWER_TIMEOUT);
                     s.clone()
                 };
-                ("200 OK", "application/json", data_json(&status, fallback, warn))
+                let body = data_json(&status, &store.get(), connection.warn);
+                ("200 OK", "application/json", body)
             }
+            "/airspace.json" => (
+                "200 OK",
+                "application/json",
+                json!({ "airspaces": airspace::load(store.directory()) }).to_string(),
+            ),
+            "/settings" => (
+                "200 OK",
+                "application/json",
+                settings_json(store, connection.secure),
+            ),
             _ => ("404 Not Found", "text/plain", String::new()),
         }
     };
@@ -218,7 +341,16 @@ fn handle<S: Read + Write>(
          Cache-Control: no-store\r\nConnection: close\r\n\r\n",
         body.len()
     )?;
-    stream.write_all(body.as_bytes())
+    stream.write_all(body.as_bytes())?;
+    if restart {
+        stream.flush()?;
+        thread::spawn(|| {
+            thread::sleep(Duration::from_secs(1));
+            log::info!("restarting to apply the new settings");
+            std::process::exit(0);
+        });
+    }
+    Ok(())
 }
 
 /// The same information as on the display, for the status column of the web page.
@@ -287,22 +419,34 @@ fn status_json(s: &Status, now: Instant) -> serde_json::Value {
     })
 }
 
-/// Station position (GPS, otherwise configuration), current aircraft and status.
-fn data_json(s: &Status, fallback: Option<(f64, f64)>, warn: bool) -> String {
-    let station = match (s.gps.lat, s.gps.lon, fallback) {
-        (Some(lat), Some(lon), _) => {
-            let alt = s
-                .gps
-                .alt_m
-                .map(|a| format!(",\"alt_m\":{a:.0}"))
-                .unwrap_or_default();
-            format!("{{\"lat\":{lat:.6},\"lon\":{lon:.6},\"source\":\"gps\"{alt}}}")
+/// Position of the station as JSON: GPS or the fixed position, as configured.
+fn station_json(s: &Status, settings: &Settings) -> serde_json::Value {
+    let p = &settings.position;
+    let gps = s.gps.lat.zip(s.gps.lon).filter(|_| p.source == Source::Gps);
+    let (position, source, alt_m) = match (gps, p.coordinates()) {
+        (Some(position), _) => (position, "gps", s.gps.alt_m),
+        (None, Some(position)) => {
+            let source = if p.source == Source::Fixed { "fixed" } else { "config" };
+            (position, source, p.alt_m)
         }
-        (_, _, Some((lat, lon))) => {
-            format!("{{\"lat\":{lat:.6},\"lon\":{lon:.6},\"source\":\"config\"}}")
-        }
-        _ => "null".into(),
+        _ => return serde_json::Value::Null,
     };
+    let round = |v: f64| (v * 1e6).round() / 1e6;
+    json!({
+        "lat": round(position.0),
+        "lon": round(position.1),
+        "source": source,
+        "alt_m": alt_m.map(f64::round),
+    })
+}
+
+/// Station position, current aircraft, status and the limits of the proximity warning.
+fn data_json(s: &Status, settings: &Settings, warn: bool) -> String {
+    let station = station_json(s, settings);
+    let w = &settings.warning;
+    let proximity = w
+        .enabled
+        .then(|| json!({ "radius_km": w.radius_km, "height_m": w.height_m, "ignore": w.ignore }));
     let data = if s.aircraft_json.is_empty() {
         "null"
     } else {
@@ -314,10 +458,12 @@ fn data_json(s: &Status, fallback: Option<(f64, f64)>, warn: bool) -> String {
         &s.ogn_json
     };
     format!(
-        "{{\"station\":{station},\"online\":{},\"data\":{data},\"ogn\":{ogn},\"status\":{},\"warning\":{}}}",
+        "{{\"station\":{station},\"online\":{},\"data\":{data},\"ogn\":{ogn},\"status\":{},\"warning\":{},\"proximity\":{},\"units\":{}}}",
         s.adsb_online,
         status_json(s, Instant::now()),
-        json!(warn.then_some(NO_CERTIFICATE))
+        json!(warn.then_some(NO_CERTIFICATE)),
+        json!(proximity),
+        json!(settings.units)
     )
 }
 
@@ -363,10 +509,88 @@ mod tests {
         assert!(load_tls(&cert, &other_key).is_err());
     }
 
+    fn settings(position: Option<(f64, f64)>) -> Settings {
+        let mut s = Settings::from_config(&crate::settings::tests::config());
+        s.position.lat = position.map(|p| p.0);
+        s.position.lon = position.map(|p| p.1);
+        s
+    }
+
+    /// Request from a byte buffer; collects the answer.
+    struct Exchange {
+        request: io::Cursor<Vec<u8>>,
+        answer: Vec<u8>,
+    }
+
+    impl Read for Exchange {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            self.request.read(buf)
+        }
+    }
+
+    impl Write for Exchange {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            self.answer.extend_from_slice(buf);
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn settings_are_changed_over_https_with_password_only() {
+        let dir = crate::settings::tests::directory("web");
+        crate::settings::set_password(&dir, "secret-pass").unwrap();
+        let store = Store::open(&dir, settings(None));
+        let shared = Shared::default();
+        let post = |secure: bool, mime: &str, password: &str| {
+            let mut new = store.get();
+            new.warning.radius_km = 7.0;
+            let body = json!({ "password": password, "settings": new }).to_string();
+            let request = format!(
+                "POST /settings HTTP/1.1\r\nContent-Type: {mime}\r\nContent-Length: {}\r\n\r\n{body}",
+                body.len()
+            );
+            let mut x = Exchange {
+                request: io::Cursor::new(request.into_bytes()),
+                answer: Vec::new(),
+            };
+            let connection = Connection { peer: None, secure, warn: false };
+            handle(&mut x, &connection, None, &shared, &store).unwrap();
+            String::from_utf8(x.answer).unwrap()
+        };
+        let json_type = "application/json";
+        assert!(post(false, json_type, "secret-pass").starts_with("HTTP/1.1 403"));
+        assert!(post(true, "text/plain", "secret-pass").starts_with("HTTP/1.1 415"));
+        assert!(post(true, json_type, "wrong").starts_with("HTTP/1.1 403"));
+        assert_eq!(store.get().warning.radius_km, 5.0);
+        assert!(post(true, json_type, "secret-pass").starts_with("HTTP/1.1 200"));
+        assert_eq!(store.get().warning.radius_km, 7.0);
+    }
+
+    #[test]
+    fn fixed_position_replaces_gps() {
+        let mut s = Status::default();
+        s.gps.lat = Some(48.5);
+        s.gps.lon = Some(11.25);
+        let mut fixed = settings(Some((1.0, 2.0)));
+        fixed.position.source = Source::Fixed;
+        fixed.position.alt_m = Some(120.0);
+        let station = station_json(&s, &fixed);
+        assert_eq!(
+            station,
+            json!({ "lat": 1.0, "lon": 2.0, "source": "fixed", "alt_m": 120.0 })
+        );
+        fixed.position.source = Source::Gps;
+        assert_eq!(station_json(&s, &fixed)["source"], "gps");
+        assert_eq!(station_json(&Status::default(), &fixed)["source"], "config");
+    }
+
     #[test]
     fn warning_only_without_certificate() {
         let warning = |warn| {
-            let text = data_json(&Status::default(), None, warn);
+            let text = data_json(&Status::default(), &settings(None), warn);
             serde_json::from_str::<serde_json::Value>(&text).unwrap()["warning"].clone()
         };
         assert_eq!(warning(true), NO_CERTIFICATE);
@@ -396,7 +620,7 @@ mod tests {
 
     #[test]
     fn data_without_position() {
-        let j = data_json(&Status::default(), None, false);
+        let j = data_json(&Status::default(), &settings(None), false);
         assert!(j.starts_with(
             "{\"station\":null,\"online\":false,\"data\":null,\"ogn\":[],\"status\":{"
         ));
@@ -424,7 +648,7 @@ mod tests {
             }),
             ..Status::default()
         };
-        let text = data_json(&s, None, false);
+        let text = data_json(&s, &settings(None), false);
         let j: serde_json::Value = serde_json::from_str(&text).unwrap();
         let status = &j["status"];
         assert_eq!(status["beacon"]["id"], "000ABC");
@@ -439,7 +663,9 @@ mod tests {
         let mut s = Status::default();
         s.gps.lat = Some(48.5);
         s.gps.lon = Some(11.25);
-        let j = data_json(&s, Some((1.0, 2.0)), false);
-        assert!(j.contains("\"lat\":48.500000,\"lon\":11.250000,\"source\":\"gps\""));
+        let j = data_json(&s, &settings(Some((1.0, 2.0))), false);
+        let station = serde_json::from_str::<serde_json::Value>(&j).unwrap()["station"].clone();
+        assert_eq!((&station["lat"], &station["lon"]), (&json!(48.5), &json!(11.25)));
+        assert_eq!(station["source"], "gps");
     }
 }
