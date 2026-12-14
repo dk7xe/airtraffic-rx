@@ -1,4 +1,4 @@
-//! Ausgabe über den Linux-Framebuffer des TFT (`/dev/fbN`).
+//! Output through the Linux framebuffer of the TFT (`/dev/fbN`).
 
 use crate::screen::{render, Canvas, HEIGHT, WIDTH};
 use crate::Shared;
@@ -21,7 +21,7 @@ fn sysfs(name: &str, attr: &str) -> String {
         .to_string()
 }
 
-/// Sucht den Framebuffer des PiTFT anhand des Treibernamens.
+/// Looks for the framebuffer of the PiTFT by its driver name.
 fn find_tft() -> Option<PathBuf> {
     for entry in fs::read_dir("/sys/class/graphics").ok()?.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
@@ -80,7 +80,7 @@ impl Framebuffer {
     }
 }
 
-/// Aktualisiert das Display jede Sekunde in einem eigenen Thread.
+/// Updates the display every second in its own thread.
 pub fn spawn(shared: Shared, device: Option<String>) {
     thread::spawn(move || {
         let mut canvas = Canvas {

@@ -1,4 +1,4 @@
-//! Track-Manager: führt dekodierte Nachrichten je ICAO-Adresse zu Flugzeugzuständen zusammen.
+//! Track manager: merges decoded messages into aircraft states, one per ICAO address.
 
 use crate::cpr;
 use crate::decode::{Kind, Message};
@@ -15,7 +15,7 @@ struct Cpr {
 pub struct Track {
     pub icao: u32,
     pub callsign: Option<String>,
-    /// Fahrzeugkategorie wie "A3"
+    /// Emitter category such as "A3"
     pub category: Option<String>,
     pub altitude_ft: Option<i32>,
     pub lat: Option<f64>,
@@ -24,13 +24,13 @@ pub struct Track {
     pub track_deg: Option<f64>,
     pub vrate_fpm: Option<i32>,
     pub messages: u64,
-    /// Squawk, eine Oktalziffer je Stelle (Anzeige mit `{:04o}`)
+    /// Squawk, one octal digit per position (show with `{:04o}`)
     pub squawk: Option<u16>,
-    /// Zuletzt gehörter, noch nicht bestätigter Squawk einer Radar-Antwort
+    /// Squawk of a radar reply heard last, not yet confirmed
     squawk_heard: Option<u16>,
-    /// Pulsstärke der letzten Nachricht (siehe `demod::RawFrame::signal`)
+    /// Pulse strength of the last message (see `demod::RawFrame::signal`)
     pub signal: u8,
-    /// Zeit (Sekunden Stream-Zeit) der letzten Nachricht
+    /// Time (seconds of stream time) of the last message
     pub last_seen: f64,
     even: Option<Cpr>,
     odd: Option<Cpr>,
@@ -59,7 +59,7 @@ impl Track {
     }
 }
 
-/// Max. Zeitabstand zwischen even- und odd-Frame für globale CPR-Dekodierung.
+/// Maximum time between the even and odd frame for global CPR decoding.
 const CPR_MAX_AGE_S: f64 = 10.0;
 
 #[derive(Default)]
@@ -72,7 +72,7 @@ impl TrackManager {
         Self::default()
     }
 
-    /// Übernimmt eine Nachricht; `now` ist die Stream-Zeit in Sekunden.
+    /// Takes in a message; `now` is the stream time in seconds.
     pub fn update(&mut self, msg: &Message, now: f64) -> &Track {
         let t = self
             .tracks
@@ -141,8 +141,8 @@ impl TrackManager {
         self.tracks.get(&icao)
     }
 
-    /// Squawk aus einer Radar-Antwort. Weil diese keine prüfbare CRC hat, gilt er erst,
-    /// wenn er zweimal nacheinander gleich ankommt. `true`, wenn er sich dadurch ändert.
+    /// Squawk from a radar reply. As the reply has no checkable CRC, the code only counts
+    /// once it has arrived twice in a row. `true` if this changes the squawk.
     pub fn hear_squawk(&mut self, icao: u32, squawk: u16) -> bool {
         let Some(t) = self.tracks.get_mut(&icao) else {
             return false;
@@ -161,7 +161,7 @@ impl TrackManager {
         }
     }
 
-    /// Entfernt Tracks, die länger als `timeout` Sekunden nicht gehört wurden.
+    /// Removes tracks that have not been heard for more than `timeout` seconds.
     pub fn expire(&mut self, now: f64, timeout: f64) {
         self.tracks.retain(|_, t| now - t.last_seen <= timeout);
     }

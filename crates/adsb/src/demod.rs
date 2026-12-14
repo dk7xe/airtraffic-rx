@@ -1,7 +1,7 @@
-//! PPM-Demodulator für 1090 MHz bei 2 MS/s (2 Samples pro Bit).
+//! PPM demodulator for 1090 MHz at 2 MS/s (2 samples per bit).
 //!
-//! Eingabe: 8-Bit-IQ (interleaved). Ausgabe: CRC-gültige DF17/DF18-Frames und die
-//! Squawks aus Radar-Antworten (DF5/DF21) bereits bekannter Flugzeuge.
+//! Input: 8-bit IQ (interleaved). Output: DF17/DF18 frames with a valid CRC and the
+//! squawks from radar replies (DF5/DF21) of already known aircraft.
 
 use crate::crc::crc24;
 use crate::decode::squawk;
@@ -11,21 +11,21 @@ const PREAMBLE: usize = 16; // 8 µs
 const BITS: usize = 112;
 const WINDOW: usize = PREAMBLE + 2 * BITS; // 240 Samples
 
-/// Samples der vier Preamble-Pulse (0, 1, 3.5, 4.5 µs) und der Lücken dazwischen.
+/// Samples of the four preamble pulses (0, 1, 3.5, 4.5 µs) and of the gaps between them.
 const HIGH: [usize; 4] = [0, 2, 7, 9];
 const LOW: [usize; 6] = [1, 3, 4, 5, 6, 8];
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct RawFrame {
     pub data: [u8; 14],
-    /// Sample-Position (Zähler seit Start) – Basis für späteren MLAT-Zeitstempel.
+    /// Sample position (counter since start), basis for a later MLAT timestamp.
     pub sample_pos: u64,
-    /// Mittlere Pulsstärke der Preamble (0-255), für das Beast-Signalbyte.
+    /// Mean pulse strength of the preamble (0-255), for the Beast signal byte.
     pub signal: u8,
 }
 
-/// Squawk aus einer Identity-Antwort. Diese tragen keine prüfbare CRC: die Adresse
-/// steckt in der Prüfsumme, gültig ist eine Antwort daher nur für bekannte Adressen.
+/// Squawk from an identity reply. These have no checkable CRC: the address is mixed
+/// into the checksum, so a reply is only valid for addresses that are already known.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Identity {
     pub icao: u32,
@@ -33,9 +33,9 @@ pub struct Identity {
 }
 
 pub struct Demodulator {
-    /// Adressen, für die Identity-Antworten angenommen werden
+    /// Addresses for which identity replies are accepted
     pub known: HashSet<u32>,
-    /// Gefundene Identity-Antworten; der Aufrufer leert die Liste
+    /// Identity replies found; the caller empties the list
     pub identities: Vec<Identity>,
     lut: Vec<u16>,
     mags: Vec<u16>,
@@ -67,7 +67,7 @@ impl Demodulator {
         }
     }
 
-    /// Verarbeitet einen IQ-Block (gerade Byteanzahl). Gefundene Frames werden an `out` angehängt.
+    /// Processes an IQ block (even number of bytes). Frames found are appended to `out`.
     pub fn process(&mut self, iq: &[u8], out: &mut Vec<RawFrame>) {
         for p in iq.chunks_exact(2) {
             let idx = ((p[0] as usize) << 8) | (p[1] as usize);
@@ -106,7 +106,7 @@ fn bit(w: &[u16], k: usize) -> bool {
     w[PREAMBLE + 2 * k] > w[PREAMBLE + 2 * k + 1]
 }
 
-/// DF5 (56 Bit) oder DF21 (112 Bit); liefert auch die Länge in Samples.
+/// DF5 (56 bit) or DF21 (112 bit); also returns the length in samples.
 fn try_identity(w: &[u16], known: &HashSet<u32>) -> Option<(Identity, usize)> {
     if known.is_empty() || !has_preamble(w) {
         return None;
@@ -167,7 +167,7 @@ mod tests {
     use super::*;
     use crate::from_hex;
 
-    /// Erzeugt synthetisches IQ für einen Frame (inkl. Stille davor/danach).
+    /// Creates synthetic IQ for a frame (including silence before and after).
     fn modulate(frame: &[u8]) -> Vec<u8> {
         let mut s = vec![false; WINDOW];
         for &k in &HIGH {
@@ -189,7 +189,7 @@ mod tests {
 
     #[test]
     fn takes_squawk_only_from_known_aircraft() {
-        // DF5 mit Squawk 0356, die Adresse 0x3C6444 in die Prüfsumme gerechnet
+        // DF5 with squawk 0356, the address 0x3C6444 mixed into the checksum
         let mut frame = [0x28, 0x00, 0x11, 0x6D, 0, 0, 0];
         let ap = crc24(&frame[..4]) ^ 0x3C6444;
         frame[4..].copy_from_slice(&ap.to_be_bytes()[1..]);

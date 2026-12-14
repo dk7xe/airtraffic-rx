@@ -1,7 +1,7 @@
-//! RTL-SDR-Quelle über die C-Bibliothek `librtlsdr` (eigenes, minimales FFI).
+//! RTL-SDR source using the C library `librtlsdr` (own minimal FFI).
 //!
-//! Voraussetzung auf dem Pi: `sudo apt install librtlsdr-dev`
-//! sowie Blacklist des Kernelmoduls `dvb_usb_rtl28xxu`.
+//! Prerequisite on the Pi: `sudo apt install librtlsdr-dev`
+//! and a blacklist entry for the kernel module `dvb_usb_rtl28xxu`.
 
 use crate::{DongleConfig, IqSource};
 use std::ffi::{c_char, c_int, c_uchar, c_void, CString};
@@ -30,7 +30,7 @@ pub struct RtlSdrSource {
     dev: *mut c_void,
 }
 
-// Das Gerät wird immer nur von einem Thread benutzt (ein Thread pro Dongle).
+// The device is only ever used by one thread (one thread per dongle).
 unsafe impl Send for RtlSdrSource {}
 
 fn err(what: &str, code: c_int) -> io::Error {
@@ -46,14 +46,14 @@ fn check(what: &str, code: c_int) -> io::Result<()> {
 }
 
 impl RtlSdrSource {
-    /// Öffnet den Dongle mit der in `cfg.serial` angegebenen USB-Seriennummer
-    /// und konfiguriert Frequenz, Samplerate, Gain und ppm.
+    /// Opens the dongle with the USB serial number given in `cfg.serial` and sets
+    /// frequency, sample rate, gain and ppm.
     pub fn open(cfg: &DongleConfig) -> io::Result<Self> {
         let serial = CString::new(cfg.serial.as_str())
             .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "invalid serial number"))?;
 
-        // SAFETY: Alle Aufrufe folgen der librtlsdr-API; `dev` wird nur nach
-        // erfolgreichem `rtlsdr_open` verwendet und in `Drop` geschlossen.
+        // SAFETY: all calls follow the librtlsdr API; `dev` is only used after a
+        // successful `rtlsdr_open` and is closed in `Drop`.
         unsafe {
             let index = rtlsdr_get_index_by_serial(serial.as_ptr());
             if index < 0 {
@@ -65,12 +65,12 @@ impl RtlSdrSource {
 
             let mut dev: *mut c_void = std::ptr::null_mut();
             check("open", rtlsdr_open(&mut dev, index as u32))?;
-            let src = Self { dev }; // ab hier schließt Drop das Gerät bei Fehlern
+            let src = Self { dev }; // from here on Drop closes the device on errors
 
             check("set_sample_rate", rtlsdr_set_sample_rate(dev, cfg.sample_rate))?;
             check("set_center_freq", rtlsdr_set_center_freq(dev, cfg.center_hz))?;
 
-            // -2 bedeutet "Wert unverändert" und ist kein Fehler.
+            // -2 means "value unchanged" and is not an error.
             let r = rtlsdr_set_freq_correction(dev, cfg.ppm);
             if r < 0 && r != -2 {
                 return Err(err("set_freq_correction", r));
@@ -91,9 +91,9 @@ impl RtlSdrSource {
 }
 
 impl IqSource for RtlSdrSource {
-    /// `buf` sollte ein Vielfaches von 512 Bytes sein (z. B. 256 KiB).
+    /// `buf` should be a multiple of 512 bytes (e.g. 256 KiB).
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        // librtlsdr verlangt Vielfache von 512 Bytes.
+        // librtlsdr requires multiples of 512 bytes.
         let len = (buf.len().min(i32::MAX as usize) / 512) * 512;
         if len == 0 {
             return Err(io::Error::new(
@@ -102,7 +102,7 @@ impl IqSource for RtlSdrSource {
             ));
         }
         let mut n: c_int = 0;
-        // SAFETY: `buf` ist mindestens `len` Bytes groß, `dev` ist geöffnet.
+        // SAFETY: `buf` is at least `len` bytes long, `dev` is open.
         let r = unsafe { rtlsdr_read_sync(self.dev, buf.as_mut_ptr(), len as c_int, &mut n) };
         check("read_sync", r)?;
         Ok(n as usize)
@@ -111,7 +111,7 @@ impl IqSource for RtlSdrSource {
 
 impl Drop for RtlSdrSource {
     fn drop(&mut self) {
-        // SAFETY: `dev` stammt aus erfolgreichem `rtlsdr_open` und wird nur hier geschlossen.
+        // SAFETY: `dev` comes from a successful `rtlsdr_open` and is only closed here.
         unsafe {
             rtlsdr_close(self.dev);
         }

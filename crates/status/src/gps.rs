@@ -1,4 +1,4 @@
-//! GPS-Daten von `gpsd` (JSON-Protokoll, standardmäßig 127.0.0.1:2947).
+//! GPS data from `gpsd` (JSON protocol, by default 127.0.0.1:2947).
 
 use crate::Shared;
 use serde_json::Value;
@@ -9,11 +9,11 @@ use std::time::Duration;
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct GpsFix {
-    /// gpsd liefert Daten vom Empfänger
+    /// gpsd delivers data from the receiver
     pub connected: bool,
-    /// 0 = kein Fix, 1 = Fix
+    /// 0 = no fix, 1 = fix
     pub quality: u8,
-    /// gpsd-Modus: 2 = 2D, 3 = 3D
+    /// gpsd mode: 2 = 2D, 3 = 3D
     pub mode: u8,
     pub satellites_used: u32,
     pub satellites_view: u32,
@@ -22,7 +22,7 @@ pub struct GpsFix {
     pub alt_m: Option<f64>,
 }
 
-/// Übernimmt eine JSON-Zeile von gpsd (`TPV` und `SKY`); anderes wird ignoriert.
+/// Takes in a JSON line from gpsd (`TPV` and `SKY`); anything else is ignored.
 pub fn parse_report(line: &str, fix: &mut GpsFix) {
     let Ok(v) = serde_json::from_str::<Value>(line) else {
         return;
@@ -35,7 +35,7 @@ pub fn parse_report(line: &str, fix: &mut GpsFix) {
             if fix.quality > 0 {
                 fix.lat = v["lat"].as_f64();
                 fix.lon = v["lon"].as_f64();
-                // Höhe über Meeresspiegel; ältere gpsd-Versionen kennen nur `alt`.
+                // Altitude above sea level; older gpsd versions only know `alt`.
                 fix.alt_m = v["altMSL"].as_f64().or_else(|| v["alt"].as_f64());
             } else {
                 fix.lat = None;
@@ -44,10 +44,10 @@ pub fn parse_report(line: &str, fix: &mut GpsFix) {
             }
         }
         Some("SKY") => {
-            // Manche SKY-Meldungen enthalten nur DOP-Werte: dann Zähler behalten.
+            // Some SKY messages only contain DOP values: keep the counters then.
             if let Some(sats) = v["satellites"].as_array() {
                 fix.connected = true;
-                // Nur Satelliten mit Signal: gpsd listet auch solche ohne Empfang.
+                // Only satellites with a signal: gpsd also lists those without reception.
                 fix.satellites_view = sats
                     .iter()
                     .filter(|s| s["used"] == true || s["ss"].as_f64().is_some_and(|v| v > 0.0))
@@ -62,7 +62,7 @@ pub fn parse_report(line: &str, fix: &mut GpsFix) {
 
 fn session(address: &str, shared: &Shared) -> io::Result<()> {
     let mut stream = TcpStream::connect(address)?;
-    // Kommt 10 s lang nichts, gilt der Empfänger als getrennt.
+    // If nothing arrives for 10 s, the receiver counts as disconnected.
     stream.set_read_timeout(Some(Duration::from_secs(10)))?;
     stream.write_all(b"?WATCH={\"enable\":true,\"json\":true};\n")?;
     let mut reader = BufReader::new(stream);
@@ -76,7 +76,7 @@ fn session(address: &str, shared: &Shared) -> io::Result<()> {
     }
 }
 
-/// Liest gpsd in einem eigenen Thread; bei Fehlern wird neu verbunden.
+/// Reads gpsd in its own thread; reconnects on errors.
 pub fn spawn(shared: Shared, address: String) {
     thread::spawn(move || loop {
         if let Err(e) = session(&address, &shared) {

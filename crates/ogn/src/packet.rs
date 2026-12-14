@@ -1,5 +1,5 @@
-//! OGN-Positionspaket: Kopfwort (4 Bytes) + 16 Bytes Daten (mit TEA ohne Schlüssel
-//! verwürfelt) + 6 Bytes FEC. Wörter sind little-endian.
+//! OGN position packet: header word (4 bytes) + 16 bytes of data (scrambled with TEA
+//! without a key) + 6 bytes of FEC. Words are little-endian.
 
 const DELTA: u32 = 0x9E37_79B9;
 const LOOPS: u32 = 8;
@@ -7,63 +7,63 @@ const LOOPS: u32 = 8;
 #[derive(Debug, Clone, PartialEq)]
 pub struct Report {
     pub address: u32,
-    /// 0 = zufällig, 1 = ICAO, 2 = FLARM, 3 = OGN
+    /// 0 = random, 1 = ICAO, 2 = FLARM, 3 = OGN
     pub address_type: u8,
     pub lat: f64,
     pub lon: f64,
     pub alt_m: i32,
-    /// `None` = vom Sender als nicht verfügbar gemeldet (gilt auch für Kurs und Steigen)
+    /// `None` = reported as unavailable by the sender (also applies to track and climb)
     pub speed_ms: Option<f64>,
     pub track_deg: Option<f64>,
     pub climb_ms: Option<f64>,
-    /// Entsprechende ADS-B-Kategorie, damit Karte und Display sie gleich darstellen
+    /// Matching ADS-B category, so that map and display show them in the same way
     pub category: Option<&'static str>,
     pub details: Details,
 }
 
-/// Angaben, die es nur in einem der beiden Protokolle gibt.
+/// Information that only one of the two protocols provides.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Details {
     Ogn {
-        /// 0 = direkt empfangen, sonst Zahl der Weiterleitungen
+        /// 0 = received directly, otherwise the number of relays
         relay: u8,
-        /// Drehrate in Grad je Sekunde
+        /// turn rate in degrees per second
         turn_dps: Option<f64>,
-        /// Verwässerung der GPS-Genauigkeit (DOP)
+        /// dilution of precision of the GPS fix (DOP)
         dop: f64,
-        /// 1 = GPS, 2 = differentielles GPS
+        /// 1 = GPS, 2 = differential GPS
         fix_quality: u8,
         fix_3d: bool,
-        /// Standard-Druckhöhe minus GPS-Höhe
+        /// standard pressure altitude minus GPS altitude
         baro_diff_m: Option<i32>,
     },
-    /// Die Zahlen sind die Codes aus ADS-L 4 SRD-860, Abschnitt G.1.
+    /// The numbers are the codes from ADS-L 4 SRD-860, section G.1.
     Adsl {
         flight_state: u8,
         emergency: u8,
-        /// Quellen-Integrität (SIL) und Entwicklungssicherheit (SDA)
+        /// source integrity level (SIL) and system design assurance (SDA)
         sil: u8,
         sda: u8,
-        /// Navigations-Integrität (NIC)
+        /// navigation integrity category (NIC)
         nic: u8,
-        /// Genauigkeit: horizontal, vertikal, Geschwindigkeit
+        /// accuracy: horizontal, vertical, velocity
         h_acc: u8,
         v_acc: u8,
         vel_acc: u8,
     },
 }
 
-/// FLARM/OGN-Luftfahrzeugtyp 0-15 -> ADS-B-Kategorie.
+/// FLARM/OGN aircraft type 0-15 -> ADS-B category.
 fn category(aircraft_type: u8) -> Option<&'static str> {
         Some(match aircraft_type {
-            1 => "B1",           // Segelflugzeug
-            2 | 5 | 8 => "A1",   // Schlepp-, Absetz-, Motorflugzeug
-            3 => "A7",           // Hubschrauber
-            4 => "B3",           // Fallschirm
-            6 | 7 => "B4",       // Hängegleiter, Gleitschirm
+            1 => "B1",           // glider
+            2 | 5 | 8 => "A1",   // tow plane, drop plane, powered aircraft
+            3 => "A7",           // helicopter
+            4 => "B3",           // parachute
+            6 | 7 => "B4",       // hang glider, paraglider
             9 => "A2",           // Jet
-            11 | 12 => "B2",     // Ballon, Luftschiff
-            13 => "B6",          // Drohne
+            11 | 12 => "B2",     // balloon, airship
+            13 => "B6",          // drone
             _ => return None,
         })
 }
@@ -77,7 +77,7 @@ fn dewhiten(v0: &mut u32, v1: &mut u32) {
     }
 }
 
-/// Zahl mit variabler Auflösung: `bits` Mantissenbits, darüber 2 Bits Bereich.
+/// Number with variable resolution: `bits` mantissa bits, 2 range bits above them.
 fn vr_decode(value: u32, bits: u32) -> u32 {
     let thres = 1 << bits;
     let range = value >> bits;
@@ -90,7 +90,7 @@ fn vr_decode(value: u32, bits: u32) -> u32 {
     }
 }
 
-/// Vorzeichenbehaftete Variante: Bit `bits + 2` ist das Vorzeichen.
+/// Signed variant: bit `bits + 2` is the sign.
 fn signed_vr_decode(value: u32, bits: u32) -> i32 {
     let sign = 1 << (bits + 2);
     let magnitude = vr_decode(value & (sign - 1), bits) as i32;
@@ -105,8 +105,8 @@ pub(crate) fn signed24(value: u32) -> i32 {
     ((value << 8) as i32) >> 8
 }
 
-/// Dekodiert einen FEC-geprüften Frame. `None` für Status-, verschlüsselte oder
-/// ungültige Pakete und Pakete ohne GPS-Fix.
+/// Decodes a FEC-checked frame. `None` for status, encrypted or invalid packets
+/// and for packets without a GPS fix.
 pub fn decode(frame: &[u8]) -> Option<Report> {
     if frame.len() < 20 {
         return None;
@@ -131,17 +131,17 @@ pub fn decode(frame: &[u8]) -> Option<Report> {
     if fix_quality == 0 || time >= 60 {
         return None;
     }
-    // Einheit der Koordinaten: 0,0001 Bogenminuten
+    // unit of the coordinates: 0.0001 arc minutes
     let lat = ((signed24(d0 & 0xFF_FFFF) << 3) + 4) as f64 / 600_000.0;
     let lon = ((signed24(d1 & 0xFF_FFFF) << 4) + 8) as f64 / 600_000.0;
     if lat.abs() > 90.0 || lon.abs() > 180.0 {
         return None;
     }
 
-    // Drehrate und Steigen: Vorzeichen ohne Betrag bedeutet "nicht verfügbar".
+    // Turn rate and climb: a sign without a magnitude means "not available".
     let turn = d2 >> 24;
     let climb = d3 >> 10 & 0x1FF;
-    // Höhendifferenz: 9 Bit, das oberste liegt invertiert in einem eigenen Feld.
+    // Altitude difference: 9 bits, the top one is inverted and kept in a separate field.
     let (baro_msb, baro_low) = (d1 >> 30 & 1 != 0, (d3 >> 24) as i32);
     let baro_diff_m =
         (baro_msb || baro_low != 0).then(|| if baro_msb { baro_low } else { baro_low - 256 });
@@ -180,7 +180,7 @@ mod tests {
         }
     }
 
-    /// Kodierer der Referenz für die variable Auflösung.
+    /// Encoder of the reference for the variable resolution.
     fn vr_encode(value: u32, bits: u32) -> u32 {
         let t = 1 << bits;
         if value < t {
@@ -212,7 +212,7 @@ mod tests {
         if header.count_ones() % 2 != 0 {
             header |= 1 << 27;
         }
-        // DOP 2,0; 3D-Fix; Drehrate +3,0 Grad/s; Druckhöhe 56 m unter GPS
+        // DOP 2.0; 3D fix; turn rate +3.0 deg/s; pressure altitude 56 m below GPS
         let mut d = [
             lat_field | (30 << 24) | (1 << 30),
             lon_field | (10 << 24) | (1 << 31),
@@ -244,7 +244,7 @@ mod tests {
             baro_diff_m,
         } = r.details
         else {
-            panic!("keine OGN-Angaben")
+            panic!("no OGN details")
         };
         assert_eq!((relay, fix_quality, fix_3d), (0, 1, true));
         assert!((turn_dps.unwrap() - 3.0).abs() < 0.2);

@@ -1,5 +1,5 @@
-//! Kleiner Webserver: Kartenseite (`/`) und Live-Daten (`/data.json`), per HTTP
-//! oder HTTPS.
+//! Small web server: map page (`/`) and live data (`/data.json`), over HTTP
+//! or HTTPS.
 
 use rustls::pki_types::{pem::PemObject, CertificateDer, PrivateKeyDer};
 use rustls::{ServerConfig, ServerConnection, StreamOwned};
@@ -13,13 +13,13 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const INDEX: &str = include_str!("web/index.html");
 
-/// So lange nach der letzten Abfrage zählt ein Browser als verbunden.
+/// A browser counts as connected for this long after its last request.
 const VIEWER_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// Text auf der Karte, wenn HTTPS gewünscht, aber kein gültiges Zertifikat da ist.
+/// Text on the map if HTTPS is wanted but there is no valid certificate.
 const NO_CERTIFICATE: &str = "No valid TLS certificate";
 
-/// Geladenes Zertifikat samt Gültigkeitszeitraum (Unix-Sekunden).
+/// Loaded certificate with its validity period (Unix seconds).
 pub struct Certificate {
     pub server: Arc<ServerConfig>,
     not_before: i64,
@@ -40,19 +40,19 @@ impl Certificate {
     }
 }
 
-/// Was ein Port ausliefert.
+/// What a port serves.
 #[derive(Clone)]
 pub enum Mode {
-    /// Karte per HTTP; `warn`: mit Hinweis auf das fehlende Zertifikat
+    /// map over HTTP; `warn`: with the note about the missing certificate
     Http { warn: bool },
     Https(Arc<ServerConfig>),
-    /// Verweist auf den HTTPS-Port, solange das Zertifikat gültig ist. Danach
-    /// (abgelaufen) liefert der Port wieder selbst die Karte, mit Warnhinweis.
+    /// Redirects to the HTTPS port as long as the certificate is valid. After that
+    /// (expired) the port serves the map itself again, with the warning.
     Redirect(u16, Arc<Certificate>),
 }
 
-/// Liest Zertifikat und Schlüssel (PEM). Fehler, wenn eine Datei fehlt, unlesbar
-/// ist oder beide nicht zusammenpassen. Die Gültigkeitsdauer prüft
+/// Reads certificate and key (PEM). Fails if a file is missing or unreadable, or
+/// if the two do not match. The validity period is checked by
 /// [`Certificate::is_valid`].
 pub fn load_tls(cert: &str, key: &str) -> Result<Certificate, String> {
     let certs = CertificateDer::pem_file_iter(cert)
@@ -81,7 +81,7 @@ pub fn load_tls(cert: &str, key: &str) -> Result<Certificate, String> {
     })
 }
 
-/// Startet den Server. `fallback` ist die Stationsposition ohne GPS-Fix.
+/// Starts the server. `fallback` is the station position without a GPS fix.
 pub fn spawn(
     port: u16,
     mode: Mode,
@@ -115,7 +115,7 @@ fn serve(
     match mode {
         Mode::Http { warn } => handle(&mut stream, peer, None, *warn, shared, fallback),
         Mode::Redirect(port, certificate) => {
-            // Bei jeder Anfrage geprüft, damit auch ein Ablauf im Betrieb zählt.
+            // Checked on every request, so that expiry during operation counts too.
             let valid = certificate.is_valid();
             handle(
                 &mut stream,
@@ -136,14 +136,14 @@ fn serve(
     }
 }
 
-/// Ziel der Weiterleitung aus dem `Host`-Feld der Anfrage; `None`, wenn es fehlt
-/// oder unerwartete Zeichen enthält.
+/// Redirect target built from the `Host` field of the request; `None` if the field
+/// is missing or contains unexpected characters.
 fn https_location(request: &str, path: &str, port: u16) -> Option<String> {
     let host = request.lines().skip(1).find_map(|line| {
         let (name, value) = line.split_once(':')?;
         name.eq_ignore_ascii_case("host").then(|| value.trim())
     })?;
-    // Portangabe abschneiden; bei IPv6 steht die Adresse in eckigen Klammern.
+    // Cut off the port; with IPv6 the address is in square brackets.
     let host = match host.rfind(':') {
         Some(i) if !host[i..].contains(']') => &host[..i],
         _ => host,
@@ -163,7 +163,7 @@ fn handle<S: Read + Write>(
     shared: &Shared,
     fallback: Option<(f64, f64)>,
 ) -> io::Result<()> {
-    // Nur der Anfragekopf wird gelesen (höchstens 8 KiB).
+    // Only the request head is read (8 KiB at most).
     let mut request = Vec::new();
     let mut chunk = [0u8; 1024];
     while !request.windows(4).any(|w| w == b"\r\n\r\n") && request.len() < 8192 {
@@ -179,8 +179,8 @@ fn handle<S: Read + Write>(
 
     if let Some(port) = redirect {
         let head = match https_location(&text, path, port) {
-            // Nur vorübergehend: eine dauerhafte Weiterleitung merkt sich der Browser,
-            // auch wenn das Zertifikat später fehlt oder abgelaufen ist.
+            // Temporary only: a browser remembers a permanent redirect even if the
+            // certificate is missing or has expired later on.
             Some(url) => format!("307 Temporary Redirect\r\nLocation: {url}\r\nCache-Control: no-store"),
             None => "400 Bad Request".into(),
         };
@@ -199,7 +199,7 @@ fn handle<S: Read + Write>(
                 let status = {
                     let mut s = shared.lock().unwrap();
                     let now = Instant::now();
-                    // Nur die Datenabfrage zählt: sie läuft, solange die Seite offen ist.
+                    // Only the data request counts: it runs as long as the page is open.
                     if let Some(ip) = peer {
                         s.web_viewers.insert(ip, now);
                     }
@@ -221,7 +221,7 @@ fn handle<S: Read + Write>(
     stream.write_all(body.as_bytes())
 }
 
-/// Dieselben Angaben wie auf dem Display, für die Statusspalte der Webseite.
+/// The same information as on the display, for the status column of the web page.
 fn status_json(s: &Status, now: Instant) -> serde_json::Value {
     let g = &s.gps;
     let beacon = s.beacon.as_ref().map(|b| {
@@ -287,7 +287,7 @@ fn status_json(s: &Status, now: Instant) -> serde_json::Value {
     })
 }
 
-/// Stationsposition (GPS, sonst Konfiguration), aktuelle Flugzeuge und Status.
+/// Station position (GPS, otherwise configuration), current aircraft and status.
 fn data_json(s: &Status, fallback: Option<(f64, f64)>, warn: bool) -> String {
     let station = match (s.gps.lat, s.gps.lon, fallback) {
         (Some(lat), Some(lon), _) => {
@@ -335,7 +335,7 @@ mod tests {
         assert_eq!(https_location("GET / HTTP/1.1\r\n\r\n", "/", 8443), None);
     }
 
-    /// Zertifikat mit dem angegebenen Gültigkeitsjahr-Bereich als Dateien.
+    /// Certificate with the given range of validity years, as files.
     fn certificate(name: &str, from: i32, to: i32) -> (String, String) {
         let dir = std::env::temp_dir().join(format!("airtraffic-{}-{name}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -356,7 +356,7 @@ mod tests {
         assert!(load(certificate("good", 2000, 2999)).unwrap().is_valid());
         assert!(!load(certificate("expired", 2000, 2001)).unwrap().is_valid());
         assert!(!load(certificate("future", 2998, 2999)).unwrap().is_valid());
-        // Fehlende Datei und nicht zusammengehöriges Paar
+        // missing file, and a pair that does not belong together
         let (cert, _) = certificate("a", 2000, 2999);
         let (_, other_key) = certificate("b", 2000, 2999);
         assert!(load_tls(&cert, "gibt-es-nicht.pem").is_err());

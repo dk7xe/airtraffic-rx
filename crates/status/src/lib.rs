@@ -1,4 +1,4 @@
-//! Statusanzeige: gemeinsamer Zustand, GPS, Netzwerk und Ausgabe auf das TFT.
+//! Status display: shared state, GPS, network and output to the TFT.
 
 pub mod fb;
 pub mod gps;
@@ -10,25 +10,25 @@ use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-/// Daten des zuletzt empfangenen Signals.
+/// Data of the signal received last.
 #[derive(Debug, Clone)]
 pub struct Beacon {
     pub protocol: &'static str,
     pub id: u32,
     pub callsign: Option<String>,
-    /// Art des Luftfahrzeugs (Klartext)
+    /// kind of aircraft (plain text)
     pub kind: Option<&'static str>,
     pub alt_ft: Option<i32>,
     pub speed_kt: Option<f64>,
     pub track_deg: Option<f64>,
     pub lat: Option<f64>,
     pub lon: Option<f64>,
-    /// Signalstärke 0-255
+    /// signal strength 0-255
     pub signal: u8,
     pub received: Instant,
 }
 
-/// Ein verbundener Client eines Datendienstes.
+/// A client connected to one of the data services.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Client {
     pub service: &'static str,
@@ -38,11 +38,11 @@ pub struct Client {
 #[derive(Debug, Clone, Default)]
 pub struct Status {
     pub gps: gps::GpsFix,
-    /// Dongle für 1090 MHz liefert Daten
+    /// the 1090 MHz dongle delivers data
     pub adsb_online: bool,
     pub adsb_messages: u64,
     pub adsb_aircraft: usize,
-    /// `None`, solange der Empfang nicht implementiert ist
+    /// `None` while the reception is not running
     pub ogn_messages: Option<u64>,
     pub adsl_messages: Option<u64>,
     pub beacon: Option<Beacon>,
@@ -50,17 +50,17 @@ pub struct Status {
     pub ipv4: Option<String>,
     pub ipv6: Option<String>,
     pub internet: Option<bool>,
-    /// Kabelnetz verbunden
+    /// wired network connected
     pub lan_up: bool,
-    /// WLAN verbunden
+    /// WLAN connected
     pub wlan_up: bool,
-    /// Aktuelle Flugzeugliste im `aircraft.json`-Format (leer = keine Daten)
+    /// current aircraft list in `aircraft.json` format (empty = no data)
     pub aircraft_json: String,
-    /// Bestehende TCP-Verbindungen zu den Datendiensten (SBS, Beast)
+    /// established TCP connections to the data services (SBS, Beast)
     pub clients: Vec<Client>,
-    /// Browser, die die Webseite nutzen: Adresse und letzte Abfrage
+    /// browsers using the web page: address and time of the last request
     pub web_viewers: HashMap<IpAddr, Instant>,
-    /// OGN-Flugzeuge als JSON-Array (leer = keine)
+    /// OGN aircraft as a JSON array (empty = none)
     pub ogn_json: String,
 }
 

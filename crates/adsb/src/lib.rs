@@ -1,4 +1,4 @@
-//! ADS-B (Mode S 1090ES): Demodulation, CRC und Nachrichtendekodierung.
+//! ADS-B (Mode S 1090ES): demodulation, CRC and message decoding.
 
 pub mod beast;
 pub mod category;
@@ -10,7 +10,7 @@ pub mod json;
 pub mod sbs;
 pub mod track;
 
-/// Hex-String -> Bytes (für Tests und Debug-Ausgaben).
+/// Hex string -> bytes (for tests and debug output).
 pub fn from_hex(s: &str) -> Vec<u8> {
     (0..s.len())
         .step_by(2)

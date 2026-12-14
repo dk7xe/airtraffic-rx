@@ -38,7 +38,7 @@ enum Cmd {
     },
 }
 
-/// Ausgabekanäle für dekodierte Nachrichten.
+/// Output channels for decoded messages.
 struct Outputs {
     beast: Option<Broadcaster>,
     sbs: Option<Broadcaster>,
@@ -117,7 +117,7 @@ fn run(config: PathBuf) -> Result<()> {
         ogn_rx::spawn(ogn_cfg, shared.clone());
     }
 
-    // Fällt der Dongle aus, läuft die Anzeige weiter und wir verbinden neu.
+    // If the dongle fails, the display keeps running and we reconnect.
     loop {
         match RtlSdrSource::open(&adsb_cfg) {
             Ok(mut src) => {
@@ -146,9 +146,9 @@ fn run(config: PathBuf) -> Result<()> {
     }
 }
 
-/// Mit Zertifikat läuft die Karte per HTTPS, und `port` leitet dorthin weiter,
-/// solange das Zertifikat gültig ist. Sonst liefert `port` die Karte per HTTP mit
-/// einem Warnhinweis.
+/// With a certificate the map is served over HTTPS, and `port` redirects there as
+/// long as the certificate is valid. Otherwise `port` serves the map over HTTP with
+/// a warning.
 #[cfg(feature = "rtlsdr")]
 fn start_web(cfg: &sdr_core::WebConfig, shared: &Shared) -> Result<()> {
     let fallback = cfg.station_lat.zip(cfg.station_lon);
@@ -177,7 +177,7 @@ fn start_web(cfg: &sdr_core::WebConfig, shared: &Shared) -> Result<()> {
             start(cfg.port, web::Mode::Redirect(cfg.https_port, certificate))?;
         }
     } else if cfg.port != 0 {
-        // Ohne Warnung nur, wenn HTTPS bewusst abgeschaltet ist.
+        // No warning only if HTTPS has been switched off on purpose.
         let warn = cfg.https_port != 0;
         start(cfg.port, web::Mode::Http { warn })?;
         log::info!("map on http://0.0.0.0:{}/", cfg.port);
@@ -185,8 +185,8 @@ fn start_web(cfg: &sdr_core::WebConfig, shared: &Shared) -> Result<()> {
     Ok(())
 }
 
-/// Liest IQ-Daten bis zum Ende (Datei) bzw. unbegrenzt (Dongle), dekodiert,
-/// führt Tracks und bedient die Ausgabekanäle.
+/// Reads IQ data to the end (file) or without limit (dongle), decodes it,
+/// maintains the tracks and feeds the outputs.
 fn process_stream(
     src: &mut dyn IqSource,
     sample_rate: u32,
@@ -198,7 +198,7 @@ fn process_stream(
     let sr = sample_rate as f64;
     let mut demod = Demodulator::new();
     let mut tracks = TrackManager::new();
-    let mut buf = vec![0u8; 1 << 18]; // Vielfaches von 512 und gerade (IQ-Paare)
+    let mut buf = vec![0u8; 1 << 18]; // multiple of 512 and even (IQ pairs)
     let mut frames = Vec::new();
     let mut count = 0u64;
     let mut bytes_total = 0u64;
@@ -220,7 +220,7 @@ fn process_stream(
             let now = f.sample_pos as f64 / sr;
 
             if let Some(b) = &out.beast {
-                // 12-MHz-Zeitstempel aus der Sample-Position
+                // 12 MHz timestamp from the sample position
                 let ts = (f.sample_pos as f64 * 12_000_000.0 / sr) as u64;
                 b.send(&beast::encode(&f.data, ts, f.signal));
             }
@@ -255,7 +255,7 @@ fn process_stream(
             }
         }
 
-        // Nach den Frames: auch gerade erst bekannt gewordene Flugzeuge zählen.
+        // After the frames, so that aircraft which have only just become known count too.
         for identity in demod.identities.drain(..) {
             if tracks.hear_squawk(identity.icao, identity.squawk) {
                 let line = tracks.get(identity.icao).and_then(sbs::squawk_line);

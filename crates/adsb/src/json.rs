@@ -1,9 +1,9 @@
-//! `aircraft.json` im readsb/dump1090-Format (z. B. für tar1090).
+//! `aircraft.json` in readsb/dump1090 format (e.g. for tar1090).
 
 use crate::track::TrackManager;
 use std::fmt::Write;
 
-/// `unix_now`: Wanduhrzeit in Sekunden; `stream_now`: Stream-Zeit (für das `seen`-Alter).
+/// `unix_now`: wall clock in seconds; `stream_now`: stream time (for the `seen` age).
 pub fn aircraft_json(tm: &TrackManager, unix_now: f64, stream_now: f64, total_messages: u64) -> String {
     let mut s = String::new();
     let _ = write!(
@@ -18,7 +18,7 @@ pub fn aircraft_json(tm: &TrackManager, unix_now: f64, stream_now: f64, total_me
         first = false;
         let _ = write!(s, "{{\"hex\":\"{:06x}\"", t.icao);
         if let Some(c) = &t.callsign {
-            // Callsigns bestehen nur aus A-Z, 0-9 und Leerzeichen: kein Escaping nötig.
+            // Callsigns consist only of A-Z, 0-9 and spaces: no escaping needed.
             let _ = write!(s, ",\"flight\":\"{c:<8}\"");
         }
         if let Some(q) = t.squawk {
@@ -43,7 +43,7 @@ pub fn aircraft_json(tm: &TrackManager, unix_now: f64, stream_now: f64, total_me
             let _ = write!(s, ",\"lat\":{la:.5},\"lon\":{lo:.5}");
         }
         if t.signal > 0 {
-            // dBFS: die Pulsstärke ist der Betrag des IQ-Werts mal 360 / 256.
+            // dBFS: the pulse strength is the magnitude of the IQ value times 360 / 256.
             let full_scale = 127.5 * 360.0 / 256.0;
             let _ = write!(s, ",\"rssi\":{:.1}", 20.0 * (t.signal as f64 / full_scale).log10());
         }

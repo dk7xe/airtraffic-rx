@@ -1,4 +1,4 @@
-//! Empfang auf dem zweiten Dongle: OGN und ADS-L dekodieren und Status/Karte versorgen.
+//! Reception on the second dongle: decode OGN and ADS-L and supply status and map.
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -15,7 +15,7 @@ use status::{Beacon, Shared};
 
 const TIMEOUT: Duration = Duration::from_secs(60);
 
-/// Schlüssel: (Protokoll, Adresse)
+/// key: (protocol, address)
 type Aircraft = HashMap<(&'static str, u32), Entry>;
 
 struct Entry {
@@ -30,7 +30,7 @@ fn load_code(path: &str) -> Result<Ldpc, String> {
     Ldpc::from_source(&text).map_err(|e| format!("{path}: {e}"))
 }
 
-/// Startet den OGN-Empfang in einem eigenen Thread.
+/// Starts the OGN reception in its own thread.
 pub fn spawn(cfg: DongleConfig, shared: Shared) {
     let path = cfg.ldpc_table.clone().unwrap_or_else(|| "ldpc.cpp".into());
     let code = load_code(&path)
@@ -124,8 +124,8 @@ fn run(cfg: DongleConfig, code: Option<Ldpc>, shared: Shared) {
     }
 }
 
-/// JSON-Array im Stil von `aircraft.json` für Karte und Tabelle. Fehlende Werte
-/// werden weggelassen.
+/// JSON array in the style of `aircraft.json` for map and table. Missing values
+/// are left out.
 fn to_json(aircraft: &Aircraft) -> String {
     let list: Vec<Value> = aircraft
         .iter()
@@ -145,7 +145,7 @@ fn entry_json(name: &str, e: &Entry) -> Value {
         "lon": round(r.lon, 1e5),
         "alt_baro": feet(r.alt_m as f64),
         "messages": e.messages,
-        // Pegel relativ zur Vollaussteuerung des Dongles
+        // level relative to the full scale of the dongle
         "rssi": round(20.0 * (e.signal.max(1) as f64 / 255.0).log10(), 10.0),
         "seen": round(e.seen.elapsed().as_secs_f64(), 10.0),
     });

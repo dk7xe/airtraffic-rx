@@ -201,8 +201,6 @@ rtl_sdr -f 1090000000 -s 2000000 -g 40 -n 20000000 adsb.iq
 - [x] Beast (30005), SBS-1 (30003), `aircraft.json` (all untested; tar1090 can connect via Beast or JSON)
 - [x] OGN, ADS-L (not yet tested with real transmitters)
 
-Log messages and source code comments are in German.
-
 ## License and sources
 
 airtraffic-rx is released under the BSD 3-Clause License ([LICENSE](LICENSE)). Software and

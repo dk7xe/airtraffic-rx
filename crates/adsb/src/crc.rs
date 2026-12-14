@@ -1,9 +1,9 @@
-//! Mode-S-CRC (24 Bit, Generator 0xFFF409).
+//! Mode S CRC (24 bit, generator 0xFFF409).
 
 const GENERATOR: u32 = 0x1FF_F409;
 
-/// Rest der Polynomdivision über alle Bytes. Für gültige DF17/DF18-Nachrichten
-/// (inkl. der 24 Paritätsbits am Ende) ist der Rest 0.
+/// Remainder of the polynomial division over all bytes. For valid DF17/DF18 messages
+/// (including the 24 parity bits at the end) the remainder is 0.
 pub fn crc24(data: &[u8]) -> u32 {
     let mut crc: u32 = 0;
     for &b in data {

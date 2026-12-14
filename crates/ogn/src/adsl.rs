@@ -1,6 +1,6 @@
-//! ADS-L (SRD860), Traffic-Payload auf dem M-Band: Netzwerkkopf + 20 Bytes Daten
-//! (XXTEA mit Nullschlüssel) + CRC24 (entspricht der Mode-S-CRC).
-//! Aufbau nach EASA "ADS-L 4 SRD-860", Issue 2.
+//! ADS-L (SRD860), traffic payload on the M band: network header + 20 bytes of data
+//! (XXTEA with a zero key) + CRC24 (same as the Mode S CRC).
+//! Layout according to EASA "ADS-L 4 SRD-860", issue 2.
 
 use crate::packet::{signed24, Details, Report};
 use adsb::crc::crc24;
@@ -10,22 +10,22 @@ pub const FRAME_BYTES: usize = 24;
 const DELTA: u32 = 0x9E37_79B9;
 const ROUNDS: u32 = 6;
 const WORDS: usize = 5;
-/// Grad je Einheit der Referenz-Winkeldarstellung
-/// Auflösung je Grad (Subpart G.1.5)
+/// Degrees per unit of the reference angle representation
+/// Resolution per degree (subpart G.1.5)
 const LAT_PER_DEG: f64 = 93_206.0;
 const LON_PER_DEG: f64 = 46_603.0;
-/// Kennzeichen "keine Position"
+/// Marker for "no position"
 const NO_POSITION: u32 = 0x80_0000;
 
-/// Exponentielle Kodierung (G.1.6): 2 Bit Exponent, `bits` Bit Basis. Anders als
-/// bei OGN wird nicht auf die Intervallmitte gerundet.
+/// Exponential encoding (G.1.6): 2 bit exponent, `bits` bit base. Unlike OGN, the
+/// value is not rounded to the middle of the interval.
 fn exp_decode(value: u32, bits: u32) -> u32 {
     let exponent = value >> bits & 3;
     let base = value & ((1 << bits) - 1);
     (((1 << bits) + base) << exponent) - (1 << bits)
 }
 
-/// Mit Vorzeichenbit über dem Exponenten.
+/// With a sign bit above the exponent.
 fn signed_exp_decode(value: u32, bits: u32) -> i32 {
     let magnitude = exp_decode(value, bits) as i32;
     if value >> (bits + 2) & 1 != 0 {
@@ -53,22 +53,22 @@ fn descramble(v: &mut [u32; WORDS]) {
     }
 }
 
-/// ADS-L-Luftfahrzeugkategorie (G.1.3) -> ADS-B-Kategorie für Karte und Display.
+/// ADS-L aircraft category (G.1.3) -> ADS-B category for map and display.
 fn category(code: u8) -> Option<&'static str> {
     Some(match code {
-        1 => "A1",           // leichtes Flächenflugzeug
-        2 => "A3",           // Flächenflugzeug ab 7 t
-        3 | 10 | 15 => "A7", // Hubschrauber, Tragschrauber
-        4 => "B1",           // Segelflugzeug
-        5 => "B2",           // leichter als Luft
-        6 | 7 | 16 | 17 => "B4", // Ultraleicht, Hänge-/Gleitschirm, Motorschirm
-        8 => "B3",           // Fallschirmspringer
-        11..=13 => "B6",     // Drohne
+        1 => "A1",           // light fixed wing
+        2 => "A3",           // fixed wing of 7 t and more
+        3 | 10 | 15 => "A7", // rotorcraft, gyrocopter
+        4 => "B1",           // glider
+        5 => "B2",           // lighter than air
+        6 | 7 | 16 | 17 => "B4", // ultralight, hang glider, paraglider, paramotor
+        8 => "B3",           // skydiver
+        11..=13 => "B6",     // drone
         _ => return None,
     })
 }
 
-/// Prüft CRC, entschlüsselt und dekodiert eine Positionsmeldung.
+/// Checks the CRC, descrambles and decodes a position message.
 pub fn decode(frame: &[u8]) -> Option<Report> {
     if frame.len() != FRAME_BYTES || crc24(frame) != 0 || frame.iter().all(|&b| b == 0) {
         return None;
@@ -79,7 +79,7 @@ pub fn decode(frame: &[u8]) -> Option<Report> {
     });
     match key {
         0 => descramble(&mut words),
-        3 => {} // unverschlüsselt
+        3 => {} // not scrambled
         _ => return None,
     }
     let mut p = [0u8; 4 * WORDS];
@@ -87,7 +87,7 @@ pub fn decode(frame: &[u8]) -> Option<Report> {
         p[4 * i..4 * i + 4].copy_from_slice(&w.to_le_bytes());
     }
     if p[0] != 0x02 {
-        return None; // nur iConspicuity
+        return None; // iConspicuity only
     }
 
     let address_word = u32::from_le_bytes(p[1..5].try_into().unwrap());
@@ -100,7 +100,7 @@ pub fn decode(frame: &[u8]) -> Option<Report> {
     let climb = (p[15] >> 6) as u32 | ((p[16] & 0x7F) as u32) << 2;
     let track = (p[16] >> 7) as u32 | (p[17] as u32) << 1;
 
-    // Ohne gültige Position oder Höhe ist die Meldung für die Karte nutzlos.
+    // Without a valid position or altitude the message is useless for the map.
     if raw_lat == NO_POSITION
         || raw_lon == NO_POSITION
         || (lat == 0.0 && lon == 0.0)
@@ -115,7 +115,7 @@ pub fn decode(frame: &[u8]) -> Option<Report> {
         lon,
         alt_m: exp_decode(alt, 12) as i32 - 320,
         speed_ms: (speed != 0xFF).then(|| exp_decode(speed as u32, 6) as f64 * 0.25),
-        // Laut G.1.10 ist der Kurs ohne Bewegung ungültig.
+        // According to G.1.10 the track is invalid without movement.
         track_deg: (speed != 0 && speed != 0xFF).then(|| track as f64 * 360.0 / 512.0),
         climb_ms: (climb != 0x1FF).then(|| signed_exp_decode(climb, 6) as f64 * 0.125),
         category: category(p[6] & 0x1F),
@@ -150,24 +150,24 @@ pub(crate) mod tests {
         }
     }
 
-    /// Testpaket: 48° N, 11° O, 1000 m, Segelflugzeug.
+    /// Test packet: 48° N, 11° E, 1000 m, glider.
     pub(crate) fn sample_frame() -> [u8; FRAME_BYTES] {
         let mut p = [0u8; 20];
         p[0] = 0x02;
         p[1..5].copy_from_slice(&((0xABCDEFu32 << 6) | 7).to_le_bytes());
-        p[5] = 2 << 6; // in der Luft
-        p[6] = 4 | (1 << 5); // Segelflugzeug, kein Notfall
+        p[5] = 2 << 6; // airborne
+        p[6] = 4 | (1 << 5); // glider, no emergency
         p[18] = 9 << 4; // NIC 9
-        p[19] = 6 | (2 << 3) | (3 << 5); // Genauigkeiten
+        p[19] = 6 | (2 << 3) | (3 << 5); // accuracies
         let lat = (48.0 * LAT_PER_DEG).round() as u32;
         let lon = (11.0 * LON_PER_DEG).round() as u32;
         p[7..10].copy_from_slice(&lat.to_le_bytes()[..3]);
         p[10..13].copy_from_slice(&lon.to_le_bytes()[..3]);
         p[13] = 40; // 10 m/s
-        // 1000 m + 320 = 1320 liegt im ersten Bereich (< 4096)
+        // 1000 m + 320 = 1320 is in the first range (< 4096)
         p[14] = (1320u32 & 0xFF) as u8;
         p[15] = (1320u32 >> 8) as u8;
-        p[17] = 64; // Track 128 von 512 = 90 Grad
+        p[17] = 64; // track 128 of 512 = 90 degrees
 
         let mut words: [u32; WORDS] =
             std::array::from_fn(|i| u32::from_le_bytes(p[4 * i..4 * i + 4].try_into().unwrap()));
@@ -181,7 +181,7 @@ pub(crate) mod tests {
         frame
     }
 
-    /// Beispielwerte aus der Spezifikation (G.1.7 bis G.1.9)
+    /// Example values from the specification (G.1.7 to G.1.9)
     #[test]
     fn specification_examples() {
         let altitude = |v| exp_decode(v, 12) as i32 - 320;

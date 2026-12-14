@@ -1,7 +1,7 @@
-//! LDPC(208,160): Tabelle laden und Fehlerkorrektur (normalisiertes Min-Sum).
+//! LDPC(208,160): load the table and correct errors (normalized min-sum).
 //!
-//! Die Prüfmatrix ist nicht Teil dieses Projekts. Sie wird aus der Datei
-//! `ldpc.cpp` der Referenzimplementierung gelesen.
+//! The parity check matrix is not part of this project. It is read from the file
+//! `ldpc.cpp` of the reference implementation.
 
 pub const BITS: usize = 208;
 pub const BYTES: usize = BITS / 8;
@@ -10,12 +10,12 @@ const WORDS: usize = 7;
 const ITERATIONS: usize = 32;
 
 pub struct Ldpc {
-    /// je Prüfgleichung die beteiligten Codebits
+    /// the code bits involved in each parity check
     checks: Vec<Vec<usize>>,
 }
 
 impl Ldpc {
-    /// `rows[k]`: Prüfgleichung k; Codebit i ist Bit `i % 32` von Wort `i / 32`.
+    /// `rows[k]`: parity check k; code bit i is bit `i % 32` of word `i / 32`.
     pub fn new(rows: &[[u32; WORDS]]) -> Self {
         let checks = rows
             .iter()
@@ -28,13 +28,13 @@ impl Ldpc {
         Self { checks }
     }
 
-    /// Liest `LDPC_ParityCheck_n208k160[48][7]` aus dem Quelltext von `ldpc.cpp`.
+    /// Reads `LDPC_ParityCheck_n208k160[48][7]` from the source text of `ldpc.cpp`.
     pub fn from_source(text: &str) -> Result<Self, String> {
         let start = text
             .find("LDPC_ParityCheck_n208k160[")
             .ok_or("table LDPC_ParityCheck_n208k160 not found")?;
         let table = &text[start..];
-        // Die Referenz schreibt "} ;": deshalb nur nach dem Semikolon suchen.
+        // The reference writes "} ;", so only search for the semicolon.
         let end = table.find(';').ok_or("end of table not found")?;
 
         let words: Vec<u32> = table[..end]
@@ -47,7 +47,7 @@ impl Ldpc {
         }
         let rows: Vec<[u32; WORDS]> = words
             .chunks_exact(WORDS)
-            .map(|c| c.try_into().expect("Länge 7"))
+            .map(|c| c.try_into().expect("length 7"))
             .collect();
         Ok(Self::new(&rows))
     }
@@ -58,8 +58,8 @@ impl Ldpc {
             .all(|c| c.iter().filter(|&&i| bit[i]).count() % 2 == 0)
     }
 
-    /// Weiche Dekodierung. `llr[i] > 0` bedeutet: Codebit i ist wahrscheinlich 1.
-    /// Bit i liegt in Byte `i / 8` an Position `i % 8` (LSB zuerst).
+    /// Soft decoding. `llr[i] > 0` means that code bit i is probably 1.
+    /// Bit i is in byte `i / 8` at position `i % 8` (LSB first).
     pub fn decode(&self, llr: &[f32; BITS]) -> Option<[u8; BYTES]> {
         let mut total = *llr;
         let mut messages: Vec<Vec<f32>> =
@@ -75,11 +75,11 @@ impl Ldpc {
                 for (i, &b) in bit.iter().enumerate() {
                     out[i / 8] |= u8::from(b) << (i % 8);
                 }
-                // Das Nullwort erfüllt jede Prüfung, ist aber kein Paket.
+                // The all-zero word passes every check but is not a packet.
                 return out.iter().any(|&b| b != 0).then_some(out);
             }
             for (check, msg) in self.checks.iter().zip(messages.iter_mut()) {
-                // Min-Sum in der Konvention "positiv = 1" (gerade Parität).
+                // Min-sum with the convention "positive = 1" (even parity).
                 let incoming: Vec<f32> = check
                     .iter()
                     .zip(msg.iter())
@@ -108,7 +108,7 @@ impl Ldpc {
 pub(crate) mod tests {
     use super::*;
 
-    /// Kleine Ersatzmatrix für Tests: Prüfbit 160+k hängt von einigen Datenbits ab.
+    /// Small substitute matrix for tests: parity bit 160+k depends on a few data bits.
     pub(crate) fn test_code() -> Ldpc {
         let mut rows = vec![[0u32; WORDS]; CHECKS];
         for (k, row) in rows.iter_mut().enumerate() {
@@ -119,7 +119,7 @@ pub(crate) mod tests {
         Ldpc::new(&rows)
     }
 
-    /// Setzt die 6 Prüfbytes passend zur Ersatzmatrix.
+    /// Sets the 6 parity bytes to match the substitute matrix.
     pub(crate) fn test_encode(code: &Ldpc, frame: &mut [u8; BYTES]) {
         frame[20..].fill(0);
         for (k, check) in code.checks.iter().enumerate() {
@@ -159,8 +159,8 @@ pub(crate) mod tests {
         assert_eq!(test_code().decode(&[-1.0; BITS]), None);
     }
 
-    /// Gegenprobe mit der echten Referenzdatei: Kodieren mit deren Generatormatrix,
-    /// prüfen mit unserem Decoder. `cargo test -p ogn -- --ignored`
+    /// Cross-check with the real reference file: encode with its generator matrix,
+    /// check with our decoder. `cargo test -p ogn -- --ignored`
     #[test]
     #[ignore = "needs ../../ldpc.cpp"]
     fn matches_reference_generator() {
@@ -195,7 +195,7 @@ pub(crate) mod tests {
             }
             assert_eq!(code.decode(&llr(&frame)), Some(frame), "seed {seed}");
 
-            // Drei schwach falsche Bits muessen korrigiert werden.
+            // Three weakly wrong bits have to be corrected.
             let mut soft = llr(&frame);
             for i in [3, 77, 190] {
                 soft[i] *= -0.2;

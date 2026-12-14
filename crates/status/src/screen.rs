@@ -1,4 +1,4 @@
-//! Bildschirmaufbau: aus dem Status werden Textzeilen und daraus Pixel.
+//! Screen layout: the status becomes lines of text, and these become pixels.
 
 use crate::Status;
 use embedded_graphics::{
@@ -17,7 +17,7 @@ pub const WIDTH: usize = 320;
 pub const HEIGHT: usize = 240;
 const LINE_HEIGHT: i32 = 14;
 
-/// RGB565-Bild im Speicher.
+/// RGB565 image in memory.
 pub struct Canvas {
     pub pixels: Vec<u16>,
 }
@@ -51,13 +51,13 @@ pub enum Style {
     Normal,
     Good,
     Bad,
-    /// Schnittstelle verbunden (grün, fett)
+    /// interface connected (green, bold)
     Up,
-    /// Schnittstelle nicht verbunden (rot, fett)
+    /// interface not connected (red, bold)
     Down,
 }
 
-/// Großkreisentfernung in km.
+/// Great circle distance in km.
 fn distance_km(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f64 {
     let d_lat = (lat2 - lat1).to_radians();
     let d_lon = (lon2 - lon1).to_radians();
@@ -70,10 +70,10 @@ fn opt<T>(v: Option<T>, f: impl Fn(T) -> String) -> String {
     v.map(f).unwrap_or_else(|| "-".into())
 }
 
-/// Ein Textabschnitt in einer Farbe; eine Zeile besteht aus einem oder mehreren.
+/// A piece of text in one colour; a line consists of one or more of them.
 pub type Row = Vec<(Style, String)>;
 
-/// Die Textzeilen der Anzeige.
+/// The text lines of the display.
 pub fn lines(s: &Status, now: Instant) -> Vec<Row> {
     use Style::*;
     let mut out = Vec::new();
@@ -112,7 +112,7 @@ pub fn lines(s: &Status, now: Instant) -> Vec<Row> {
     out.push((Normal, format!("OGN   {}", count(s.ogn_messages))));
     out.push((Normal, format!("ADS-L {}", count(s.adsl_messages))));
 
-    // Alter und Pegel stehen in der Überschrift, damit die Zeile darunter Platz für den Typ hat.
+    // Age and level are in the heading, so that the line below has room for the type.
     let header = match &s.beacon {
         Some(b) => format!(
             "LAST SIGNAL  ({} s ago, level {})",
@@ -159,7 +159,7 @@ pub fn lines(s: &Status, now: Instant) -> Vec<Row> {
         }
         None => out.push((Normal, "nothing received yet".into())),
     }
-    // Netzwerk steht immer am unteren Rand.
+    // The network is always at the bottom edge.
     while out.len() < 12 {
         out.push((Normal, String::new()));
     }
@@ -185,7 +185,7 @@ pub fn lines(s: &Status, now: Instant) -> Vec<Row> {
     rows
 }
 
-/// Zeichnet den Status in `canvas`.
+/// Draws the status into `canvas`.
 pub fn render(s: &Status, now: Instant, canvas: &mut Canvas) {
     canvas.pixels.fill(0);
     for (i, row) in lines(s, now).iter().enumerate() {
@@ -201,8 +201,8 @@ pub fn render(s: &Status, now: Instant, canvas: &mut Canvas) {
                 Style::Down => (&FONT_7X13_BOLD, Rgb565::RED),
             };
             let style = MonoTextStyle::new(font, color);
-            // `draw` liefert die Position hinter dem Text für den nächsten Abschnitt.
-            // Der Fehlertyp ist `Infallible`, das Muster passt also immer.
+            // `draw` returns the position after the text for the next piece.
+            // The error type is `Infallible`, so the pattern always matches.
             let Ok(next) = Text::with_baseline(text, at, style, Baseline::Top).draw(canvas);
             at = next;
         }
@@ -244,7 +244,7 @@ mod tests {
         assert!(l.len() * LINE_HEIGHT as usize <= HEIGHT);
         for row in &l {
             let chars: usize = row.iter().map(|(_, t)| t.chars().count()).sum();
-            assert!(chars * 7 + 3 <= WIDTH, "zu lang: {row:?}");
+            assert!(chars * 7 + 3 <= WIDTH, "too long: {row:?}");
         }
     }
 

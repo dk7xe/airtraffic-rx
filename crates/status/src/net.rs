@@ -1,4 +1,4 @@
-//! Eigene IP-Adresse und Internet-Erreichbarkeit.
+//! Own IP address and whether the internet is reachable.
 
 use crate::{Client, Shared};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream, UdpSocket};
@@ -6,8 +6,8 @@ use std::process::Command;
 use std::thread;
 use std::time::Duration;
 
-/// Lokale IP der Schnittstelle mit Standardroute (UDP-`connect` sendet keine Pakete).
-/// Ohne Standardroute: erste passende Adresse von `hostname -I`.
+/// Local IP of the interface with the default route (UDP `connect` sends no packets).
+/// Without a default route: the first suitable address from `hostname -I`.
 fn local_ip(v6: bool) -> Option<String> {
     let (bind, target) = if v6 {
         ("[::]:0", "[2606:4700:4700::1111]:53")
@@ -27,11 +27,11 @@ fn local_ip(v6: bool) -> Option<String> {
     })
 }
 
-/// Link-lokale IPv6-Adresse (fe80::) als Ersatz, wenn es keine globale gibt.
+/// Link-local IPv6 address (fe80::) as a substitute if there is no global one.
 fn link_local_ipv6() -> Option<String> {
     let table = std::fs::read_to_string("/proc/net/if_inet6").ok()?;
     table.lines().find_map(|line| {
-        // Felder: Adresse, Index, Präfixlänge, Scope (20 = link), Flags, Name
+        // fields: address, index, prefix length, scope (20 = link), flags, name
         let f: Vec<&str> = line.split_whitespace().collect();
         if f.len() < 6 || f[3] != "20" {
             return None;
@@ -46,13 +46,13 @@ fn hostname() -> Option<String> {
     Some(name.trim().to_string())
 }
 
-/// TCP-Verbindungsaufbau zu einem öffentlichen Server als Internet-Test.
+/// TCP connection to a public server as an internet test.
 fn internet_reachable() -> bool {
     let target = SocketAddr::from(([1, 1, 1, 1], 443));
     TcpStream::connect_timeout(&target, Duration::from_secs(3)).is_ok()
 }
 
-/// (LAN verbunden, WLAN verbunden), aus `/sys/class/net`.
+/// (LAN connected, WLAN connected), from `/sys/class/net`.
 fn link_state() -> (bool, bool) {
     let (mut lan, mut wlan) = (false, false);
     let Ok(interfaces) = std::fs::read_dir("/sys/class/net") else {
@@ -60,7 +60,7 @@ fn link_state() -> (bool, bool) {
     };
     for entry in interfaces.flatten() {
         let path = entry.path();
-        // Nur echte Hardware (kein lo, Bridge, VPN, ...).
+        // Real hardware only (no lo, bridge, VPN, ...).
         if !path.join("device").exists() {
             continue;
         }
@@ -74,13 +74,13 @@ fn link_state() -> (bool, bool) {
     (lan, wlan)
 }
 
-/// Bestehende Verbindungen zu `services` (Name, lokaler Port) aus dem Inhalt von
-/// `/proc/net/tcp` (IPv4, wie die Dienste selbst).
+/// Established connections to `services` (name, local port), taken from the content
+/// of `/proc/net/tcp` (IPv4, like the services themselves).
 fn parse_clients(table: &str, services: &[(&'static str, u16)]) -> Vec<Client> {
-    // Felder: Nummer, lokale Adresse, Gegenstelle, Zustand (01 = verbunden), ...
+    // Fields: number, local address, remote address, state (01 = established), ...
     let address = |field: &str| -> Option<SocketAddr> {
         let (ip, port) = field.split_once(':')?;
-        // Der Kernel gibt die Adresse als Zahl in der Byte-Reihenfolge der CPU aus.
+        // The kernel prints the address as a number in the byte order of the CPU.
         let ip = Ipv4Addr::from(u32::from_str_radix(ip, 16).ok()?.to_ne_bytes());
         Some((ip, u16::from_str_radix(port, 16).ok()?).into())
     };
@@ -104,7 +104,7 @@ fn parse_clients(table: &str, services: &[(&'static str, u16)]) -> Vec<Client> {
     clients
 }
 
-/// `services`: Name und Port der Dienste, deren Clients angezeigt werden.
+/// `services`: name and port of the services whose clients are shown.
 pub fn spawn(shared: Shared, services: Vec<(&'static str, u16)>) {
     thread::spawn(move || {
         let mut last_links = (false, false);
@@ -119,7 +119,7 @@ pub fn spawn(shared: Shared, services: Vec<(&'static str, u16)>) {
                 .map(|table| parse_clients(&table, &services))
                 .unwrap_or_default();
             shared.lock().unwrap().clients = clients;
-            // Adressen und Internet alle 15 s, sofort nach einem Verbindungswechsel.
+            // Addresses and internet every 15 s, and at once after a link change.
             if ticks % 5 == 0 || links != last_links {
                 let host = hostname();
                 let ipv4 = local_ip(false);
@@ -154,10 +154,10 @@ mod tests {
         let pi = [192, 168, 1, 2];
         let table = [
             "  sl  local_address rem_address   st\n".to_string(),
-            line([0, 0, 0, 0], 30003, [0, 0, 0, 0], 0, "0A"), // nur lauschend
+            line([0, 0, 0, 0], 30003, [0, 0, 0, 0], 0, "0A"), // only listening
             line(pi, 30003, [192, 168, 1, 9], 50000, "01"),
             line(pi, 30005, [192, 168, 1, 8], 40000, "01"),
-            line(pi, 22, [192, 168, 1, 7], 40001, "01"), // fremder Dienst
+            line(pi, 22, [192, 168, 1, 7], 40001, "01"), // some other service
         ]
         .concat();
         let found = parse_clients(&table, &[("SBS", 30003), ("Beast", 30005)]);

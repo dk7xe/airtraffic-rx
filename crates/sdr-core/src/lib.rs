@@ -1,6 +1,6 @@
-//! Gemeinsame Grundlagen: IQ-Quellen und Konfiguration.
+//! Common basics: IQ sources and configuration.
 //!
-//! IQ-Daten sind wie bei `rtl_sdr` interleaved unsigned 8 Bit (I, Q, I, Q, ...).
+//! As with `rtl_sdr`, IQ data is interleaved unsigned 8 bit (I, Q, I, Q, ...).
 
 #[cfg(feature = "rtlsdr")]
 pub mod rtlsdr;
@@ -11,12 +11,12 @@ use std::fs::File;
 use std::io::{self, Read};
 use std::path::Path;
 
-/// Quelle für rohe 8-Bit-IQ-Daten (Dongle oder Datei).
+/// Source of raw 8-bit IQ data (dongle or file).
 pub trait IqSource {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize>;
 }
 
-/// Liest eine mit `rtl_sdr` aufgezeichnete IQ-Datei.
+/// Reads an IQ file recorded with `rtl_sdr`.
 pub struct FileSource(File);
 
 impl FileSource {
@@ -31,7 +31,7 @@ impl IqSource for FileSource {
     }
 }
 
-/// Füllt `buf` vollständig (oder bis Dateiende). Gibt die gelesene Byteanzahl zurück.
+/// Fills `buf` completely (or until end of file). Returns the number of bytes read.
 pub fn read_full(src: &mut dyn IqSource, buf: &mut [u8]) -> io::Result<usize> {
     let mut total = 0;
     while total < buf.len() {
@@ -46,29 +46,29 @@ pub fn read_full(src: &mut dyn IqSource, buf: &mut [u8]) -> io::Result<usize> {
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct DongleConfig {
-    /// USB-Seriennummer (per `rtl_eeprom -s` setzen, damit die Zuordnung stabil bleibt).
+    /// USB serial number (set with `rtl_eeprom -s`, so that the assignment stays stable).
     pub serial: String,
     pub center_hz: u32,
     pub sample_rate: u32,
-    /// Tuner-Gain in 0,1 dB; `None` = AGC.
+    /// Tuner gain in 0.1 dB; `None` = AGC.
     #[serde(default)]
     pub gain_tenth_db: Option<i32>,
     #[serde(default)]
     pub ppm: i32,
-    /// Nur OGN: Pfad zur `ldpc.cpp` der Referenz (Prüftabelle)
+    /// OGN only: path to the `ldpc.cpp` of the reference (parity check table)
     #[serde(default)]
     pub ldpc_table: Option<String>,
 }
 
-/// Ausgabeoptionen. Port 0 = deaktiviert.
+/// Output options. Port 0 = disabled.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default)]
 pub struct OutputConfig {
     pub beast_port: u16,
     pub sbs_port: u16,
-    /// Verzeichnis für `aircraft.json` (wird jede Sekunde aktualisiert)
+    /// directory for `aircraft.json` (updated every second)
     pub json_dir: Option<String>,
-    /// Jede dekodierte Nachricht auf stdout ausgeben
+    /// print every decoded message to stdout
     pub print: bool,
 }
 
@@ -83,15 +83,15 @@ impl Default for OutputConfig {
     }
 }
 
-/// TFT-Statusanzeige und GPS.
+/// TFT status display and GPS.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default)]
 pub struct StatusConfig {
     pub display: bool,
-    /// z. B. "/dev/fb0"; ohne Angabe wird das TFT gesucht
+    /// e.g. "/dev/fb0"; if not given, the TFT is searched for
     pub framebuffer: Option<String>,
     pub gps: bool,
-    /// Adresse von gpsd
+    /// address of gpsd
     pub gpsd: String,
 }
 
@@ -106,20 +106,20 @@ impl Default for StatusConfig {
     }
 }
 
-/// Webserver mit Karte. Port 0 = aus.
+/// Web server with map. Port 0 = off.
 ///
-/// Sind Zertifikat und Schlüssel vorhanden, läuft die Karte per HTTPS auf
-/// `https_port`, und `port` leitet dorthin weiter, solange das Zertifikat gültig
-/// ist. Sonst liefert `port` die Karte per HTTP mit Warnhinweis.
+/// If certificate and key exist, the map is served over HTTPS on `https_port`,
+/// and `port` redirects there as long as the certificate is valid. Otherwise
+/// `port` serves the map over HTTP with a warning.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default)]
 pub struct WebConfig {
     pub port: u16,
     pub https_port: u16,
-    /// PEM-Dateien, siehe `deploy/make-cert.sh`
+    /// PEM files, see `deploy/make-cert.sh`
     pub tls_cert: String,
     pub tls_key: String,
-    /// Stationsposition, solange das GPS keinen Fix hat
+    /// station position while the GPS has no fix
     pub station_lat: Option<f64>,
     pub station_lon: Option<f64>,
 }

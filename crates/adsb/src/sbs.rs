@@ -1,4 +1,4 @@
-//! SBS-1/BaseStation-Textformat (TCP, üblicherweise Port 30003).
+//! SBS-1/BaseStation text format (TCP, usually port 30003).
 
 use crate::decode::{Kind, Message};
 use crate::track::Track;
@@ -20,8 +20,8 @@ fn join(f: Vec<String>) -> String {
     s
 }
 
-/// Erzeugt die SBS-Zeile zur gerade verarbeiteten Nachricht (Track bereits aktualisiert).
-/// Datum/Zeit-Felder bleiben leer.
+/// Creates the SBS line for the message just processed (track already updated).
+/// Date and time fields stay empty.
 pub fn format(msg: &Message, t: &Track) -> Option<String> {
     match &msg.kind {
         Kind::Identification { callsign, .. } => {
@@ -37,8 +37,8 @@ pub fn format(msg: &Message, t: &Track) -> Option<String> {
             }
             f[14] = format!("{lat:.5}");
             f[15] = format!("{lon:.5}");
-            // Alert, Emergency, SPI, OnGround: manche Programme (z. B. QGroundControl)
-            // verwerfen die Zeile, wenn diese Felder leer sind. Es ist eine Luftposition.
+            // Alert, Emergency, SPI, OnGround: some programs (e.g. QGroundControl) discard
+            // the line if these fields are empty. This is an airborne position.
             f[18..22].fill("0".into());
             Some(join(f))
         }
@@ -58,7 +58,7 @@ pub fn format(msg: &Message, t: &Track) -> Option<String> {
     }
 }
 
-/// MSG,6: Squawk eines Flugzeugs.
+/// MSG,6: squawk of an aircraft.
 pub fn squawk_line(t: &Track) -> Option<String> {
     let mut f = base(6, t);
     f[17] = format!("{:04o}", t.squawk?);
@@ -73,12 +73,12 @@ mod tests {
     use crate::from_hex;
     use crate::track::TrackManager;
 
-    /// So liest QGroundControl eine Positionsmeldung: alle vier Umwandlungen müssen gelingen.
+    /// This is how QGroundControl reads a position line: all four conversions must succeed.
     #[test]
     fn position_line_has_all_fields_clients_need() {
         let mut tm = TrackManager::new();
         let mut line = None;
-        // Bekanntes Paar (The 1090MHz Riddle): 52.2572 N, 3.9194 O, 38000 ft
+        // Well-known pair (The 1090MHz Riddle): 52.2572 N, 3.9194 E, 38000 ft
         for (i, hex) in ["8D40621D58C386435CC412692AD6", "8D40621D58C382D690C8AC2863A7"]
             .iter()
             .enumerate()
@@ -89,7 +89,7 @@ mod tests {
             let t = tm.update(&msg, i as f64);
             line = format(&msg, t);
         }
-        let line = line.expect("Positionszeile");
+        let line = line.expect("position line");
         let f: Vec<&str> = line.trim_end().split(',').collect();
         assert_eq!((f.len(), f[1], f[4]), (22, "3", "40621D"));
         assert_eq!(f[11].parse::<i32>(), Ok(38000));

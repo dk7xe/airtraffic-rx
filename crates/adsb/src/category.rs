@@ -1,6 +1,6 @@
-//! Fahrzeugkategorie ("emitter category") aus der Kennungsmeldung, z. B. "A7".
+//! Emitter category from the identification message, e.g. "A7".
 
-/// Code aus Type Code (1-4 -> Satz D, C, B, A) und dem 3-Bit-Feld; 0 = keine Angabe.
+/// Code from the type code (1-4 -> set D, C, B, A) and the 3-bit field; 0 = no information.
 pub fn code(type_code: u8, ca: u8) -> Option<String> {
     let set = match type_code {
         1 => 'D',
@@ -12,7 +12,7 @@ pub fn code(type_code: u8, ca: u8) -> Option<String> {
     (ca != 0).then(|| format!("{set}{ca}"))
 }
 
-/// Englische Kurzbezeichnung; `None` für reservierte Codes.
+/// Short English name; `None` for reserved codes.
 pub fn label(code: &str) -> Option<&'static str> {
     Some(match code {
         "A1" => "Light aircraft",

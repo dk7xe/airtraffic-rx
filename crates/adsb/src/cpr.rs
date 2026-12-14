@@ -1,10 +1,10 @@
-//! CPR-Positionsdekodierung (Compact Position Reporting), global aus even/odd-Paar.
+//! CPR position decoding (Compact Position Reporting), global from an even/odd pair.
 
 use std::f64::consts::PI;
 
 const NZ: f64 = 15.0;
 
-/// Anzahl Längenzonen auf Breite `lat`.
+/// Number of longitude zones at latitude `lat`.
 pub fn nl(lat: f64) -> u32 {
     let lat = lat.abs();
     if lat == 0.0 {
@@ -20,9 +20,9 @@ pub fn nl(lat: f64) -> u32 {
     (2.0 * PI / a.acos()).floor() as u32
 }
 
-/// Globale Dekodierung. `even`/`odd` sind (lat_cpr, lon_cpr) mit je 17 Bit.
-/// `odd_newer`: Der odd-Frame ist der jüngere. Gibt (Breite, Länge) in Grad zurück,
-/// oder `None`, wenn die Frames in verschiedenen Längenzonen-Bändern liegen.
+/// Global decoding. `even`/`odd` are (lat_cpr, lon_cpr) with 17 bits each.
+/// `odd_newer`: the odd frame is the more recent one. Returns (latitude, longitude) in
+/// degrees, or `None` if the frames lie in different longitude zone bands.
 pub fn decode_global(even: (u32, u32), odd: (u32, u32), odd_newer: bool) -> Option<(f64, f64)> {
     const SCALE: f64 = 131072.0; // 2^17
     let (lat0, lon0) = (even.0 as f64 / SCALE, even.1 as f64 / SCALE);
@@ -76,7 +76,7 @@ mod tests {
 
     #[test]
     fn global_decode_even_newer() {
-        // Bekanntes Beispiel (The 1090MHz Riddle): 52.2572, 3.91937
+        // Well-known example (The 1090MHz Riddle): 52.2572, 3.91937
         let (lat, lon) = decode_global((93000, 51372), (74158, 50194), false).unwrap();
         assert!((lat - 52.2572).abs() < 1e-3, "lat={lat}");
         assert!((lon - 3.91937).abs() < 1e-3, "lon={lon}");

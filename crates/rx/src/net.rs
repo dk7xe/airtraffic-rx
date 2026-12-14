@@ -1,4 +1,4 @@
-//! Einfacher TCP-Broadcaster: jeder verbundene Client erhält alle gesendeten Bytes.
+//! Simple TCP broadcaster: every connected client receives all bytes sent.
 
 use std::io::{self, Write};
 use std::net::{TcpListener, TcpStream};
@@ -19,7 +19,7 @@ impl Broadcaster {
         thread::spawn(move || {
             for stream in listener.incoming().flatten() {
                 let _ = stream.set_nodelay(true);
-                // Langsame Clients dürfen die Demodulation nicht blockieren.
+                // Slow clients must not block the demodulation.
                 let _ = stream.set_write_timeout(Some(Duration::from_millis(200)));
                 accept_clients.lock().unwrap().push(stream);
             }
@@ -27,7 +27,7 @@ impl Broadcaster {
         Ok(Self { clients })
     }
 
-    /// Sendet an alle Clients; Clients mit Schreibfehler werden entfernt.
+    /// Sends to all clients; clients with write errors are removed.
     pub fn send(&self, data: &[u8]) {
         let mut clients = self.clients.lock().unwrap();
         clients.retain_mut(|s| s.write_all(data).is_ok());

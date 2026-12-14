@@ -1,7 +1,7 @@
-//! FSK-Demodulator für OGN und ADS-L auf beiden Kanälen aus einem 2-MS/s-Strom um 868,3 MHz.
+//! FSK demodulator for OGN and ADS-L on both channels from a 2 MS/s stream around 868.3 MHz.
 //!
-//! Je Kanal: auf 0 Hz mischen, Tiefpass, auf 500 kS/s dezimieren, FM-Diskriminator,
-//! Mittelung über einen Chip (5 Samples), Syncwort-Suche, Manchester, LDPC (OGN) bzw. CRC (ADS-L).
+//! Per channel: mix to 0 Hz, low pass, decimate to 500 kS/s, FM discriminator,
+//! average over one chip (5 samples), sync word search, Manchester, LDPC (OGN) or CRC (ADS-L).
 
 use crate::adsl;
 use crate::ldpc::{Ldpc, BITS, BYTES};
@@ -12,13 +12,13 @@ pub const SAMPLE_RATE: u32 = 2_000_000;
 pub const CENTER_HZ: u32 = 868_300_000;
 
 const DECIMATION: usize = 4;
-const SPC: usize = 5; // Samples je Chip bei 500 kS/s
+const SPC: usize = 5; // samples per chip at 500 kS/s
 const TAPS: usize = 48;
 const CUTOFF_HZ: f32 = 110_000.0;
 
-/// Syncwort 0x0AF3656C, Manchester-kodiert (Chips in Sendereihenfolge).
+/// Sync word 0x0AF3656C, Manchester encoded (chips in the order of transmission).
 const SYNC_OGN: [u8; 8] = [0xAA, 0x66, 0x55, 0xA5, 0x96, 0x99, 0x96, 0x5A];
-/// ADS-L: 0xF5724B18 (enthält das Längenbyte 24), Manchester-kodiert.
+/// ADS-L: 0xF5724B18 (contains the length byte 24), Manchester encoded.
 const SYNC_ADSL: [u8; 8] = [0x55, 0x99, 0x95, 0xA6, 0x9A, 0x65, 0xA9, 0x6A];
 const SYNC_CHIPS: usize = 64;
 const SYNC_MAX_ERRORS: usize = 4;
@@ -34,11 +34,11 @@ pub enum Protocol {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Frame {
     pub protocol: Protocol,
-    /// OGN: 26 Bytes inkl. FEC; ADS-L: 24 Bytes inkl. CRC
+    /// OGN: 26 bytes including FEC; ADS-L: 24 bytes including CRC
     pub data: Vec<u8>,
-    /// Kanal 0 = 868,2 MHz, 1 = 868,4 MHz
+    /// channel 0 = 868.2 MHz, 1 = 868.4 MHz
     pub channel: u8,
-    /// Signalstärke 0-255
+    /// signal strength 0-255
     pub signal: u8,
 }
 
@@ -59,7 +59,7 @@ fn lowpass() -> [f32; TAPS] {
 
 struct Channel {
     number: u8,
-    /// Mischfaktoren; ±100 kHz haben bei 2 MS/s eine Periode von 20 Samples.
+    /// Mixing factors; at 2 MS/s, ±100 kHz has a period of 20 samples.
     mixer: [(f32, f32); 20],
     phase: usize,
     history: Vec<(f32, f32)>,
@@ -114,17 +114,17 @@ impl Channel {
         self.history.drain(..start);
     }
 
-    /// Chipwert `k` eines bei `at` beginnenden Frames.
+    /// Value of chip `k` of a frame starting at `at`.
     fn chip_at(&self, at: usize, k: usize) -> f32 {
         self.soft[at + k * SPC + SPC - 1]
     }
 
-    /// Manchester ist gleichanteilfrei: der Mittelwert über das Syncwort ist der Frequenzfehler.
+    /// Manchester has no DC component: the mean over the sync word is the frequency error.
     fn sync_mean(&self, at: usize) -> f32 {
         (0..SYNC_CHIPS).map(|k| self.chip_at(at, k)).sum::<f32>() / SYNC_CHIPS as f32
     }
 
-    /// Syncwort-Treffer: (Polarität, Güte).
+    /// Sync word match: (polarity, quality).
     fn sync_at(&self, at: usize, mean: f32, sync: &[u8; 8]) -> Option<(f32, f32)> {
         let mut errors = 0;
         let mut quality = 0.0;
@@ -134,7 +134,7 @@ impl Channel {
             errors += usize::from((value > 0.0) != one);
             quality += if one { value } else { -value };
             if errors > SYNC_MAX_ERRORS && k + 1 - errors > SYNC_MAX_ERRORS {
-                return None; // passt weder normal noch invertiert
+                return None; // matches neither normal nor inverted
             }
         }
         if errors <= SYNC_MAX_ERRORS {
@@ -146,7 +146,7 @@ impl Channel {
         }
     }
 
-    /// ADS-L: harte Entscheidung je Chippaar, Gültigkeit über die CRC.
+    /// ADS-L: hard decision per chip pair, validity is checked with the CRC.
     fn decode_adsl(&self, at: usize, polarity: f32) -> Option<Vec<u8>> {
         let mut data = vec![0u8; adsl::FRAME_BYTES];
         for n in 0..adsl::FRAME_BYTES * 8 {
@@ -162,7 +162,7 @@ impl Channel {
     fn decode_ogn(&self, at: usize, polarity: f32, code: &Ldpc) -> Option<[u8; BYTES]> {
         let mut llr = [0.0f32; BITS];
         for n in 0..BITS {
-            // Chips "01" = 1, "10" = 0; Bytes werden MSB zuerst gesendet.
+            // chips "01" = 1, "10" = 0; bytes are sent MSB first.
             let first = self.chip_at(at, SYNC_CHIPS + 2 * n);
             let second = self.chip_at(at, SYNC_CHIPS + 2 * n + 1);
             llr[n / 8 * 8 + 7 - n % 8] = (second - first) * polarity;
@@ -172,7 +172,7 @@ impl Channel {
 
     fn search(&mut self, code: Option<&Ldpc>, out: &mut Vec<Frame>) {
         let mut at = 0;
-        // SPC Samples Reserve für die Feinsuche nach dem besten Abtastpunkt.
+        // SPC samples of reserve for the fine search for the best sampling point.
         while at + WINDOW + SPC <= self.soft.len() {
             let mean = self.sync_mean(at);
             let found = [(Protocol::Ogn, &SYNC_OGN), (Protocol::Adsl, &SYNC_ADSL)]
@@ -218,7 +218,7 @@ impl Channel {
 pub struct Demodulator {
     taps: [f32; TAPS],
     channels: [Channel; 2],
-    /// ohne Prüftabelle wird nur ADS-L dekodiert
+    /// without the parity table only ADS-L is decoded
     code: Option<Ldpc>,
 }
 
@@ -231,7 +231,7 @@ impl Demodulator {
         }
     }
 
-    /// Verarbeitet einen IQ-Block (2 MS/s, Mitte 868,3 MHz).
+    /// Processes an IQ block (2 MS/s, centre 868.3 MHz).
     pub fn process(&mut self, iq: &[u8], out: &mut Vec<Frame>) {
         for ch in &mut self.channels {
             ch.filter(iq, &self.taps);
@@ -245,7 +245,7 @@ mod tests {
     use super::*;
     use crate::ldpc::tests::{test_code, test_encode};
 
-    /// Erzeugt synthetisches IQ: Syncwort + Manchester-Daten als 2-FSK ±50 kHz.
+    /// Creates synthetic IQ: sync word + Manchester data as 2-FSK ±50 kHz.
     fn modulate(sync: &[u8; 8], frame: &[u8], offset_hz: f32, error_hz: f32) -> Vec<u8> {
         let mut chips: Vec<bool> = (0..SYNC_CHIPS)
             .map(|k| sync[k / 8] & (0x80 >> (k % 8)) != 0)
@@ -256,7 +256,7 @@ mod tests {
             chips.push(one);
         }
         let silence = 3000;
-        // genug Nachlauf, weil die Suche das längere OGN-Fenster abwartet
+        // enough trailing samples, because the search waits for the longer OGN window
         let per_chip = 20;
         let total = silence * 2 + chips.len() * per_chip;
         let mut phase = 0.0f32;
