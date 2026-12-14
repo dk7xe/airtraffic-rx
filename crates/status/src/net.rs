@@ -7,19 +7,29 @@ use std::thread;
 use std::time::Duration;
 
 /// Lokale IP der Schnittstelle mit Standardroute (UDP-`connect` sendet keine Pakete).
-fn local_ip() -> Option<String> {
-    let routed = UdpSocket::bind("0.0.0.0:0").ok().and_then(|s| {
-        s.connect("1.1.1.1:53").ok()?;
+/// Ohne Standardroute: erste passende Adresse von `hostname -I`.
+fn local_ip(v6: bool) -> Option<String> {
+    let (bind, target) = if v6 {
+        ("[::]:0", "[2606:4700:4700::1111]:53")
+    } else {
+        ("0.0.0.0:0", "1.1.1.1:53")
+    };
+    let routed = UdpSocket::bind(bind).ok().and_then(|s| {
+        s.connect(target).ok()?;
         Some(s.local_addr().ok()?.ip().to_string())
     });
     routed.or_else(|| {
-        // Ohne Standardroute (nur LAN): erste Adresse von `hostname -I`.
         let out = Command::new("hostname").arg("-I").output().ok()?;
         String::from_utf8_lossy(&out.stdout)
             .split_whitespace()
-            .next()
+            .find(|a| a.contains(':') == v6)
             .map(str::to_string)
     })
+}
+
+fn hostname() -> Option<String> {
+    let name = std::fs::read_to_string("/proc/sys/kernel/hostname").ok()?;
+    Some(name.trim().to_string())
 }
 
 /// TCP-Verbindungsaufbau zu einem öffentlichen Server als Internet-Test.
@@ -30,11 +40,15 @@ fn internet_reachable() -> bool {
 
 pub fn spawn(shared: Shared) {
     thread::spawn(move || loop {
-        let ip = local_ip();
+        let host = hostname();
+        let ipv4 = local_ip(false);
+        let ipv6 = local_ip(true);
         let internet = internet_reachable();
         {
             let mut s = shared.lock().unwrap();
-            s.ip = ip;
+            s.hostname = host;
+            s.ipv4 = ipv4;
+            s.ipv6 = ipv6;
             s.internet = Some(internet);
         }
         thread::sleep(Duration::from_secs(15));

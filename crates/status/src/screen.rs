@@ -145,12 +145,14 @@ pub fn lines(s: &Status, now: Instant) -> Vec<(Style, String)> {
         None => out.push((Normal, "noch nichts empfangen".into())),
     }
     // Netzwerk steht immer am unteren Rand.
-    while out.len() < 14 {
+    while out.len() < 12 {
         out.push((Normal, String::new()));
     }
 
     out.push((Header, "NETZWERK".into()));
-    out.push((Normal, format!("IP {}", s.ip.as_deref().unwrap_or("-"))));
+    out.push((Normal, format!("Host {}", s.hostname.as_deref().unwrap_or("-"))));
+    out.push((Normal, format!("IPv4 {}", s.ipv4.as_deref().unwrap_or("-"))));
+    out.push((Normal, format!("IPv6 {}", s.ipv6.as_deref().unwrap_or("-"))));
     out.push(match s.internet {
         Some(true) => (Good, "Internet: verbunden".into()),
         Some(false) => (Bad, "Internet: nicht erreichbar".into()),
@@ -191,6 +193,9 @@ mod tests {
         let mut s = Status {
             adsb_online: true,
             adsb_messages: 99_999_999,
+            hostname: Some("airtraffic-rx".into()),
+            ipv4: Some("255.255.255.255".into()),
+            ipv6: Some("2001:0db8:1234:5678:9abc:def0:1234:5678".into()),
             beacon: Some(Beacon {
                 protocol: "ADS-B",
                 id: 0x4840D6,

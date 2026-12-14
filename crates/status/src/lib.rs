@@ -35,7 +35,9 @@ pub struct Status {
     pub ogn_messages: Option<u64>,
     pub adsl_messages: Option<u64>,
     pub beacon: Option<Beacon>,
-    pub ip: Option<String>,
+    pub hostname: Option<String>,
+    pub ipv4: Option<String>,
+    pub ipv6: Option<String>,
     pub internet: Option<bool>,
 }
 
