@@ -223,7 +223,9 @@ fn process_stream(
                 let ts = (f.sample_pos as f64 * 12_000_000.0 / sr) as u64;
                 b.send(&beast::encode(&f.data, ts, f.signal));
             }
-            let track = tracks.update(&msg, now);
+            tracks.update(&msg, now);
+            tracks.set_signal(msg.icao, f.signal);
+            let Some(track) = tracks.get(msg.icao) else { continue };
             if let Some(b) = &out.sbs {
                 if let Some(line) = sbs::format(&msg, track) {
                     b.send(line.as_bytes());

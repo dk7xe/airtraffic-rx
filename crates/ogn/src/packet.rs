@@ -12,11 +12,45 @@ pub struct Report {
     pub lat: f64,
     pub lon: f64,
     pub alt_m: i32,
-    pub speed_ms: f64,
-    pub track_deg: f64,
-    pub climb_ms: f64,
+    /// `None` = vom Sender als nicht verfügbar gemeldet (gilt auch für Kurs und Steigen)
+    pub speed_ms: Option<f64>,
+    pub track_deg: Option<f64>,
+    pub climb_ms: Option<f64>,
     /// Entsprechende ADS-B-Kategorie, damit Karte und Display sie gleich darstellen
     pub category: Option<&'static str>,
+    pub details: Details,
+}
+
+/// Angaben, die es nur in einem der beiden Protokolle gibt.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Details {
+    Ogn {
+        /// 0 = direkt empfangen, sonst Zahl der Weiterleitungen
+        relay: u8,
+        /// Drehrate in Grad je Sekunde
+        turn_dps: Option<f64>,
+        /// Verwässerung der GPS-Genauigkeit (DOP)
+        dop: f64,
+        /// 1 = GPS, 2 = differentielles GPS
+        fix_quality: u8,
+        fix_3d: bool,
+        /// Standard-Druckhöhe minus GPS-Höhe
+        baro_diff_m: Option<i32>,
+    },
+    /// Die Zahlen sind die Codes aus ADS-L 4 SRD-860, Abschnitt G.1.
+    Adsl {
+        flight_state: u8,
+        emergency: u8,
+        /// Quellen-Integrität (SIL) und Entwicklungssicherheit (SDA)
+        sil: u8,
+        sda: u8,
+        /// Navigations-Integrität (NIC)
+        nic: u8,
+        /// Genauigkeit: horizontal, vertikal, Geschwindigkeit
+        h_acc: u8,
+        v_acc: u8,
+        vel_acc: u8,
+    },
 }
 
 /// FLARM/OGN-Luftfahrzeugtyp 0-15 -> ADS-B-Kategorie.
@@ -104,16 +138,32 @@ pub fn decode(frame: &[u8]) -> Option<Report> {
         return None;
     }
 
+    // Drehrate und Steigen: Vorzeichen ohne Betrag bedeutet "nicht verfügbar".
+    let turn = d2 >> 24;
+    let climb = d3 >> 10 & 0x1FF;
+    // Höhendifferenz: 9 Bit, das oberste liegt invertiert in einem eigenen Feld.
+    let (baro_msb, baro_low) = (d1 >> 30 & 1 != 0, (d3 >> 24) as i32);
+    let baro_diff_m =
+        (baro_msb || baro_low != 0).then(|| if baro_msb { baro_low } else { baro_low - 256 });
+
     Some(Report {
         address: header & 0xFF_FFFF,
         address_type: (header >> 24 & 3) as u8,
         lat,
         lon,
         alt_m: vr_decode(d2 & 0x3FFF, 12) as i32,
-        speed_ms: vr_decode(d2 >> 14 & 0x3FF, 8) as f64 * 0.1,
-        track_deg: (d3 & 0x3FF) as f64 * 360.0 / 1024.0,
-        climb_ms: signed_vr_decode(d3 >> 10 & 0x1FF, 6) as f64 * 0.1,
+        speed_ms: Some(vr_decode(d2 >> 14 & 0x3FF, 8) as f64 * 0.1),
+        track_deg: Some((d3 & 0x3FF) as f64 * 360.0 / 1024.0),
+        climb_ms: (climb != 0x100).then(|| signed_vr_decode(climb, 6) as f64 * 0.1),
         category: category((d3 >> 20 & 0x0F) as u8),
+        details: Details::Ogn {
+            relay: (header >> 28 & 3) as u8,
+            turn_dps: (turn != 0x80).then(|| signed_vr_decode(turn, 5) as f64 * 0.1),
+            dop: (10 + vr_decode(d1 >> 24 & 0x3F, 4)) as f64 * 0.1,
+            fix_quality: fix_quality as u8,
+            fix_3d: d1 >> 31 != 0,
+            baro_diff_m,
+        },
     })
 }
 
@@ -162,11 +212,12 @@ mod tests {
         if header.count_ones() % 2 != 0 {
             header |= 1 << 27;
         }
+        // DOP 2,0; 3D-Fix; Drehrate +3,0 Grad/s; Druckhöhe 56 m unter GPS
         let mut d = [
             lat_field | (30 << 24) | (1 << 30),
-            lon_field,
-            vr_encode(1500, 12) | (vr_encode(300, 8) << 14),
-            256 | (1 << 20),
+            lon_field | (10 << 24) | (1 << 31),
+            vr_encode(1500, 12) | (vr_encode(300, 8) << 14) | (vr_encode(30, 5) << 24),
+            256 | (1 << 20) | (200 << 24),
         ];
         let [d0, d1, d2, d3] = &mut d;
         whiten(d0, d1);
@@ -181,8 +232,23 @@ mod tests {
         assert_eq!((r.address, r.address_type), (0xAB_CDEF, 3));
         assert!((r.lat - 48.0).abs() < 1e-4 && (r.lon + 11.0).abs() < 1e-4);
         assert_eq!(r.alt_m, 1500);
-        assert!((r.speed_ms - 30.0).abs() < 0.5);
-        assert_eq!(r.track_deg, 90.0);
+        assert!((r.speed_ms.unwrap() - 30.0).abs() < 0.5);
+        assert_eq!(r.track_deg, Some(90.0));
         assert_eq!(r.category, Some("B1"));
+        let Details::Ogn {
+            relay,
+            turn_dps,
+            dop,
+            fix_quality,
+            fix_3d,
+            baro_diff_m,
+        } = r.details
+        else {
+            panic!("keine OGN-Angaben")
+        };
+        assert_eq!((relay, fix_quality, fix_3d), (0, 1, true));
+        assert!((turn_dps.unwrap() - 3.0).abs() < 0.2);
+        assert!((dop - 2.0).abs() < 1e-9);
+        assert_eq!(baro_diff_m, Some(-56));
     }
 }

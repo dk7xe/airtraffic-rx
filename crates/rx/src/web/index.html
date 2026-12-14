@@ -17,9 +17,22 @@
   #panel h2 { font-size: 13px; color: #2fd6e0; margin: 12px 0 4px; border-bottom: 1px solid #2a3038; }
   #panel div { line-height: 1.55; }
   #panel.stale { opacity: 0.45; }
-  #switch { width: 100%; margin-top: 6px; padding: 6px; cursor: pointer; font: inherit;
-            color: #f2f2f2; background: #1d232b; border: 1px solid #3a434f; border-radius: 5px; }
-  #switch:hover { background: #28303a; }
+  #panel #switch { width: 100%; margin-top: 6px; }
+  #panel button:hover, #table button:hover { background: #28303a; }
+  #panel #open-table { width: 100%; margin-top: 6px; }
+  #panel button, #table button { padding: 6px 12px; cursor: pointer; font: inherit; color: #f2f2f2;
+                                 background: #1d232b; border: 1px solid #3a434f; border-radius: 5px; }
+  #table { position: fixed; inset: 0; z-index: 1050; overflow: auto; padding: 10px 14px;
+           background: #111418; color: #f2f2f2; }
+  #table[hidden] { display: none; }
+  #warning:not([hidden]) ~ #table { padding-top: 52px; }
+  #table.stale { opacity: 0.45; }
+  #table h2 { font-size: 13px; color: #2fd6e0; margin: 16px 0 4px; }
+  #table .scroll { overflow-x: auto; }
+  #table table { border-collapse: collapse; white-space: nowrap; min-width: 100%; }
+  #table th, #table td { padding: 3px 8px; text-align: right; border-bottom: 1px solid #2a3038; }
+  #table th { color: #9aa4b2; font-weight: 600; }
+  #table th.text, #table td.text { text-align: left; }
   #warning { position: fixed; top: 10px; left: 56px; z-index: 1100; background: #c0182b;
              color: #fff; font-weight: 700; padding: 6px 12px; border-radius: 6px;
              box-shadow: 0 1px 5px #0006; }
@@ -40,7 +53,12 @@
 <body>
 <div id="map"></div>
 <div id="warning" role="alert" hidden></div>
+<div id="table" hidden>
+  <button id="close-table" type="button">Back to map</button>
+  <div id="tables">Loading ...</div>
+</div>
 <aside id="panel">
+  <button id="open-table" type="button">Aircraft list</button>
   <button id="switch" type="button">Network status</button>
   <div id="content">Loading ...</div>
 </aside>
@@ -169,6 +187,97 @@ document.getElementById("switch").addEventListener("click", () => {
   render();
 });
 
+// ---- Tabellenansicht: je Protokoll eigene Spalten ----
+
+let tablePage = location.hash === "#aircraft";
+let listed = [];   // Flugzeuge der letzten Abfrage
+
+const num = digits => v => Number(v).toFixed(digits);
+const text = (title, value) => ({ title, value, text: true });
+const col = (title, value, format = String) => ({ title, value, format });
+
+function distance(a) {
+  if (!station || a.lat === undefined) return undefined;
+  return map.distance([station.lat, station.lon], [a.lat, a.lon]) / 1000;
+}
+
+const typeName = a => (KINDS[a.category] || [undefined])[0];
+const MOTION = [
+  col("Speed kt", a => a.gs, num(0)),
+  col("Track °", a => a.track, num(0)),
+  col("V/Rate ft/min", a => a.baro_rate, num(0))
+];
+const PLACE = [
+  col("Latitude", a => a.lat, num(4)),
+  col("Longitude", a => a.lon, num(4)),
+  col("Dist km", distance, num(1))
+];
+const RECEPTION = [
+  col("RSSI dBFS", a => a.rssi, num(1)),
+  col("Msgs", a => a.messages),
+  col("Age s", a => a.seen, num(0))
+];
+const ICAO = text("ICAO", a => address(a));
+const TABLES = [
+  ["ADS-B", a => !a.source, [
+    ICAO, text("Callsign", a => (a.flight || "").trim() || undefined), text("Type", typeName),
+    col("Alt ft", a => a.alt_baro), ...MOTION, ...PLACE, ...RECEPTION]],
+  ["OGN", a => a.source === "OGN", [
+    text("Address", address), text("Addr type", a => a.addr_type), text("Type", typeName),
+    col("Alt GPS ft", a => a.alt_baro), col("Alt std ft", a => a.alt_std), ...MOTION,
+    col("Turn °/s", a => a.turn_rate, num(1)), ...PLACE,
+    text("Fix", a => a.fix), col("DOP", a => a.dop, num(1)), col("Relay", a => a.relay), ...RECEPTION]],
+  ["ADS-L", a => a.source === "ADS-L", [
+    text("Address", address), text("Addr type", a => a.addr_type), text("Type", typeName),
+    text("State", a => a.state), text("Emergency", a => a.emergency),
+    col("Alt WGS84 ft", a => a.alt_baro), ...MOTION, ...PLACE,
+    text("H acc", a => a.h_acc), text("V acc", a => a.v_acc), text("Speed acc", a => a.vel_acc),
+    col("NIC", a => a.nic), col("SIL", a => a.sil), text("SDA", a => a.sda), ...RECEPTION]]
+];
+
+function element(tag, content, cls) {
+  const e = document.createElement(tag);
+  e.textContent = content;   // Text aus Funksignalen: nie als HTML
+  if (cls) e.className = cls;
+  return e;
+}
+
+function renderTables() {
+  document.getElementById("table").hidden = !tablePage;
+  if (!tablePage) return;
+  const out = [];
+  for (const [title, matches, columns] of TABLES) {
+    const rows = listed.filter(matches).sort((a, b) => a.hex.localeCompare(b.hex));
+    out.push(element("h2", title + " - " + rows.length + " aircraft"));
+    const table = document.createElement("table");
+    const head = table.createTHead().insertRow();
+    for (const c of columns) head.append(element("th", c.title, c.text ? "text" : ""));
+    const body = table.createTBody();
+    for (const a of rows) {
+      const tr = body.insertRow();
+      for (const c of columns) {
+        const v = c.value(a);
+        const shown = v === undefined || v === null ? "-" : c.format ? c.format(v) : String(v);
+        tr.append(element("td", shown, c.text ? "text" : ""));
+      }
+    }
+    const scroll = element("div", "", "scroll");
+    scroll.append(table);
+    out.push(scroll);
+  }
+  document.getElementById("table").classList.remove("stale");
+  document.getElementById("tables").replaceChildren(...out);
+}
+
+function showTables(open) {
+  tablePage = open;
+  history.replaceState(null, "", open ? "#aircraft" : networkPage ? "#network" : location.pathname);
+  renderTables();
+}
+document.getElementById("open-table").addEventListener("click", () => showTables(true));
+document.getElementById("close-table").addEventListener("click", () => showTables(false));
+renderTables();
+
 function networkSections(n) {
   const link = up => (up ? "up" : "down");
   const out = [heading([["NETWORK - "], ["LAN", link(n.lan)], [" - "], ["WLAN", link(n.wlan)]])];
@@ -264,6 +373,8 @@ function show(reply) {
     if (!visible.has(hex)) { marker.remove(); planes.delete(hex); }
   }
 
+  listed = list;
+  renderTables();
   panel(reply, list.length, visible.size);
 }
 
@@ -273,6 +384,7 @@ async function poll() {
     show(await response.json());
   } catch (e) {
     document.getElementById("panel").classList.add("stale");
+    document.getElementById("table").classList.add("stale");
     const content = document.getElementById("content");
     if (!content.querySelector(".lost")) content.prepend(row("No connection to the receiver", "bad lost"));
   }

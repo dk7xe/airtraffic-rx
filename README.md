@@ -107,6 +107,23 @@ The browser loads Leaflet (unpkg.com) and map tiles (openstreetmap.org) from the
 The server has **no login**: everyone on the local network can also see the station
 position. Do not forward the port to the internet.
 
+### Aircraft list
+
+The button **Aircraft list** shows everything that is currently received as tables, similar to
+dump1090, including aircraft without a position. There is one table per protocol, because
+they carry different information:
+
+| Table | Besides address, type, altitude, speed, track, vertical rate, position, distance |
+|---|---|
+| ADS-B | callsign |
+| OGN | address type, standard pressure altitude, turn rate, GPS fix and DOP, relay count |
+| ADS-L | address type, flight state, emergency status, accuracy of position and speed, integrity (NIC, SIL, SDA) |
+
+Each table also shows the signal level (dBFS), the number of messages and the age of the
+last one. A dash means that the value was not sent. Note that OGN altitude is the GPS
+altitude, while ADS-L altitude is measured above the WGS-84 ellipsoid. The ADS-B squawk
+code is not decoded yet.
+
 ### HTTPS
 
 Create a self-signed certificate in the project directory on the Pi and restart:

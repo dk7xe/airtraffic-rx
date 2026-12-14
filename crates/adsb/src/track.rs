@@ -24,6 +24,8 @@ pub struct Track {
     pub track_deg: Option<f64>,
     pub vrate_fpm: Option<i32>,
     pub messages: u64,
+    /// Pulsstärke der letzten Nachricht (siehe `demod::RawFrame::signal`)
+    pub signal: u8,
     /// Zeit (Sekunden Stream-Zeit) der letzten Nachricht
     pub last_seen: f64,
     even: Option<Cpr>,
@@ -43,6 +45,7 @@ impl Track {
             track_deg: None,
             vrate_fpm: None,
             messages: 0,
+            signal: 0,
             last_seen: now,
             even: None,
             odd: None,
@@ -125,6 +128,16 @@ impl TrackManager {
             Kind::Other { .. } => {}
         }
         t
+    }
+
+    pub fn get(&self, icao: u32) -> Option<&Track> {
+        self.tracks.get(&icao)
+    }
+
+    pub fn set_signal(&mut self, icao: u32, signal: u8) {
+        if let Some(t) = self.tracks.get_mut(&icao) {
+            t.signal = signal;
+        }
     }
 
     /// Entfernt Tracks, die länger als `timeout` Sekunden nicht gehört wurden.

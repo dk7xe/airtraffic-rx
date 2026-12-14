@@ -2,7 +2,7 @@
 //! (XXTEA mit Nullschlüssel) + CRC24 (entspricht der Mode-S-CRC).
 //! Aufbau nach EASA "ADS-L 4 SRD-860", Issue 2.
 
-use crate::packet::{signed24, Report};
+use crate::packet::{signed24, Details, Report};
 use adsb::crc::crc24;
 
 pub const FRAME_BYTES: usize = 24;
@@ -114,18 +114,21 @@ pub fn decode(frame: &[u8]) -> Option<Report> {
         lat,
         lon,
         alt_m: exp_decode(alt, 12) as i32 - 320,
-        speed_ms: if speed == 0xFF {
-            0.0
-        } else {
-            exp_decode(speed as u32, 6) as f64 * 0.25
-        },
-        track_deg: track as f64 * 360.0 / 512.0,
-        climb_ms: if climb == 0x1FF {
-            0.0
-        } else {
-            signed_exp_decode(climb, 6) as f64 * 0.125
-        },
+        speed_ms: (speed != 0xFF).then(|| exp_decode(speed as u32, 6) as f64 * 0.25),
+        // Laut G.1.10 ist der Kurs ohne Bewegung ungültig.
+        track_deg: (speed != 0 && speed != 0xFF).then(|| track as f64 * 360.0 / 512.0),
+        climb_ms: (climb != 0x1FF).then(|| signed_exp_decode(climb, 6) as f64 * 0.125),
         category: category(p[6] & 0x1F),
+        details: Details::Adsl {
+            flight_state: p[5] >> 6,
+            emergency: p[6] >> 5,
+            sil: p[18] & 3,
+            sda: p[18] >> 2 & 3,
+            nic: p[18] >> 4,
+            h_acc: p[19] & 7,
+            v_acc: p[19] >> 3 & 3,
+            vel_acc: p[19] >> 5 & 3,
+        },
     })
 }
 
@@ -152,7 +155,10 @@ pub(crate) mod tests {
         let mut p = [0u8; 20];
         p[0] = 0x02;
         p[1..5].copy_from_slice(&((0xABCDEFu32 << 6) | 7).to_le_bytes());
-        p[6] = 4;
+        p[5] = 2 << 6; // in der Luft
+        p[6] = 4 | (1 << 5); // Segelflugzeug, kein Notfall
+        p[18] = 9 << 4; // NIC 9
+        p[19] = 6 | (2 << 3) | (3 << 5); // Genauigkeiten
         let lat = (48.0 * LAT_PER_DEG).round() as u32;
         let lon = (11.0 * LON_PER_DEG).round() as u32;
         p[7..10].copy_from_slice(&lat.to_le_bytes()[..3]);
@@ -194,7 +200,20 @@ pub(crate) mod tests {
         assert_eq!((r.address, r.address_type), (0xAB_CDEF, 7));
         assert!((r.lat - 48.0).abs() < 1e-4 && (r.lon - 11.0).abs() < 1e-4);
         assert_eq!((r.alt_m, r.category), (1000, Some("B1")));
-        assert_eq!((r.speed_ms, r.track_deg), (10.0, 90.0));
+        assert_eq!((r.speed_ms, r.track_deg), (Some(10.0), Some(90.0)));
+        assert_eq!(
+            r.details,
+            Details::Adsl {
+                flight_state: 2,
+                emergency: 1,
+                sil: 0,
+                sda: 0,
+                nic: 9,
+                h_acc: 6,
+                v_acc: 2,
+                vel_acc: 3,
+            }
+        );
     }
 
     #[test]

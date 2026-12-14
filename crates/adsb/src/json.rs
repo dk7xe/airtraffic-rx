@@ -39,6 +39,11 @@ pub fn aircraft_json(tm: &TrackManager, unix_now: f64, stream_now: f64, total_me
         if let (Some(la), Some(lo)) = (t.lat, t.lon) {
             let _ = write!(s, ",\"lat\":{la:.5},\"lon\":{lo:.5}");
         }
+        if t.signal > 0 {
+            // dBFS: die Pulsstärke ist der Betrag des IQ-Werts mal 360 / 256.
+            let full_scale = 127.5 * 360.0 / 256.0;
+            let _ = write!(s, ",\"rssi\":{:.1}", 20.0 * (t.signal as f64 / full_scale).log10());
+        }
         let _ = write!(
             s,
             ",\"messages\":{},\"seen\":{:.1}}}",
