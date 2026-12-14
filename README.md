@@ -52,7 +52,7 @@ sudo reboot
 
 `adsl-rx run` zeigt darauf GPS (Fix, Satelliten, Position, Höhe), Empfangszähler,
 das letzte Signal und den Netzwerkstatus. Die GPS-Daten kommen von `gpsd` (siehe unten). Für den Internet-Test wird alle 15 s eine TCP-Verbindung
-zu 1.1.1.1:443 aufgebaut. OGN und ADS-L sind noch nicht implementiert.
+zu 1.1.1.1:443 aufgebaut. OGN und ADS-L empfängt der zweite Dongle.
 
 ## GPS und Uhrzeit (gpsd + chrony)
 
@@ -79,7 +79,9 @@ curl -o ldpc.cpp https://raw.githubusercontent.com/pjalocha/ogn-tracker/main/src
 systemctl --user restart adsl-rx
 ```
 
-Ohne die Datei bleibt OGN abgeschaltet. FLARM wird nicht dekodiert.
+Ohne die Datei bleibt OGN abgeschaltet; ADS-L braucht sie nicht. FLARM wird nicht dekodiert.
+ADS-L folgt der EASA-Spezifikation "ADS-L 4 SRD-860" Issue 2: Traffic-Payload auf dem M-Band
+(868,2 / 868,4 MHz). O-Band (869,525 MHz) und die übrigen Payloads werden nicht empfangen.
 
 ## Karte im Browser
 
@@ -127,4 +129,4 @@ rtl_sdr -f 1090000000 -s 2000000 -g 40 -n 20000000 adsb.iq
 - [x] RTL-SDR-Hardwarequelle (eigenes FFI auf librtlsdr, Feature `rtlsdr`, ungetestet)
 - [x] ADS-B: CPR-Position, Höhe, Geschwindigkeit, Track-Manager
 - [x] Beast (30005), SBS-1 (30003), `aircraft.json` (alles ungetestet; tar1090 kann per Beast oder JSON andocken)
-- [ ] OGN, ADS-L
+- [x] OGN, ADS-L (noch ohne Test mit echten Sendern)

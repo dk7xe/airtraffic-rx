@@ -1,18 +1,22 @@
-//! Empfang auf dem zweiten Dongle: OGN dekodieren und Status/Karte versorgen.
+//! Empfang auf dem zweiten Dongle: OGN und ADS-L dekodieren und Status/Karte versorgen.
 
 use std::collections::HashMap;
 use std::fmt::Write;
 use std::time::{Duration, Instant};
 
 use adsb::category;
-use ogn::demod::{Demodulator, CENTER_HZ, SAMPLE_RATE};
+use ogn::adsl;
+use ogn::demod::{Demodulator, Protocol, CENTER_HZ, SAMPLE_RATE};
 use ogn::ldpc::Ldpc;
-use ogn::packet::{decode, Report};
+use ogn::packet::{self, Report};
 use sdr_core::rtlsdr::RtlSdrSource;
 use sdr_core::{read_full, DongleConfig};
 use status::{Beacon, Shared};
 
 const TIMEOUT: Duration = Duration::from_secs(60);
+
+/// Schlüssel: (Protokoll, Adresse)
+type Aircraft = HashMap<(&'static str, u32), (Report, Instant)>;
 
 fn load_code(path: &str) -> Result<Ldpc, String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
@@ -22,26 +26,26 @@ fn load_code(path: &str) -> Result<Ldpc, String> {
 /// Startet den OGN-Empfang in einem eigenen Thread.
 pub fn spawn(cfg: DongleConfig, shared: Shared) {
     let path = cfg.ldpc_table.clone().unwrap_or_else(|| "ldpc.cpp".into());
-    let code = match load_code(&path) {
-        Ok(code) => code,
-        Err(e) => {
-            log::warn!("OGN deaktiviert, LDPC-Tabelle fehlt: {e}");
-            return;
-        }
-    };
+    let code = load_code(&path)
+        .map_err(|e| log::warn!("OGN deaktiviert (ADS-L läuft), LDPC-Tabelle fehlt: {e}"))
+        .ok();
     if cfg.sample_rate != SAMPLE_RATE || cfg.center_hz != CENTER_HZ {
-        log::warn!("OGN deaktiviert: benötigt {CENTER_HZ} Hz und {SAMPLE_RATE} S/s");
+        log::warn!("OGN/ADS-L deaktiviert: benötigt {CENTER_HZ} Hz und {SAMPLE_RATE} S/s");
         return;
     }
     std::thread::spawn(move || run(cfg, code, shared));
 }
 
-fn run(cfg: DongleConfig, code: Ldpc, shared: Shared) {
+fn run(cfg: DongleConfig, code: Option<Ldpc>, shared: Shared) {
+    {
+        let mut s = shared.lock().unwrap();
+        s.ogn_messages = code.is_some().then_some(0);
+        s.adsl_messages = Some(0);
+    }
     let mut demod = Demodulator::new(code);
     let mut buf = vec![0u8; 1 << 18];
     let mut frames = Vec::new();
-    let mut aircraft: HashMap<u32, (Report, Instant)> = HashMap::new();
-    shared.lock().unwrap().ogn_messages = Some(0);
+    let mut aircraft: Aircraft = HashMap::new();
 
     loop {
         match RtlSdrSource::open(&cfg) {
@@ -60,18 +64,22 @@ fn run(cfg: DongleConfig, code: Ldpc, shared: Shared) {
                     demod.process(&buf[..n & !1], &mut frames);
 
                     for f in &frames {
-                        let Some(r) = decode(&f.data) else { continue };
+                        let (name, report) = match f.protocol {
+                            Protocol::Ogn => ("OGN", packet::decode(&f.data)),
+                            Protocol::Adsl => ("ADS-L", adsl::decode(&f.data)),
+                        };
+                        let Some(r) = report else { continue };
                         log::info!(
-                            "OGN {:06X} Kanal {} {} m",
+                            "{name} {:06X} Kanal {} {} m",
                             r.address,
                             f.channel,
                             r.alt_m
                         );
                         let beacon = Beacon {
-                            protocol: "OGN",
+                            protocol: name,
                             id: r.address,
                             callsign: None,
-                            kind: r.category().and_then(category::label),
+                            kind: r.category.and_then(category::label),
                             alt_ft: Some((r.alt_m as f64 * 3.28084).round() as i32),
                             speed_kt: Some(r.speed_ms * 1.943844),
                             track_deg: Some(r.track_deg),
@@ -80,9 +88,12 @@ fn run(cfg: DongleConfig, code: Ldpc, shared: Shared) {
                             signal: f.signal,
                             received: Instant::now(),
                         };
-                        aircraft.insert(r.address, (r, Instant::now()));
+                        aircraft.insert((name, r.address), (r, Instant::now()));
                         let mut s = shared.lock().unwrap();
-                        s.ogn_messages = s.ogn_messages.map(|n| n + 1);
+                        match f.protocol {
+                            Protocol::Ogn => s.ogn_messages = s.ogn_messages.map(|n| n + 1),
+                            Protocol::Adsl => s.adsl_messages = s.adsl_messages.map(|n| n + 1),
+                        }
                         s.beacon = Some(beacon);
                     }
 
@@ -98,16 +109,17 @@ fn run(cfg: DongleConfig, code: Ldpc, shared: Shared) {
 }
 
 /// JSON-Array im Stil von `aircraft.json` für die Karte.
-fn to_json(aircraft: &HashMap<u32, (Report, Instant)>) -> String {
+fn to_json(aircraft: &Aircraft) -> String {
     let mut s = String::from("[");
-    for (i, (r, seen)) in aircraft.values().enumerate() {
+    for (i, ((name, _), (r, seen))) in aircraft.iter().enumerate() {
         if i > 0 {
             s.push(',');
         }
         let _ = write!(
             s,
-            "{{\"hex\":\"ogn-{:06x}\",\"source\":\"OGN\",\"lat\":{:.5},\"lon\":{:.5},\
+            "{{\"hex\":\"{}-{:06x}\",\"source\":\"{name}\",\"lat\":{:.5},\"lon\":{:.5},\
              \"alt_baro\":{:.0},\"gs\":{:.1},\"track\":{:.1},\"seen\":{:.1}",
+            name.to_lowercase().replace('-', ""),
             r.address,
             r.lat,
             r.lon,
@@ -116,7 +128,7 @@ fn to_json(aircraft: &HashMap<u32, (Report, Instant)>) -> String {
             r.track_deg,
             seen.elapsed().as_secs_f64()
         );
-        if let Some(c) = r.category() {
+        if let Some(c) = r.category {
             let _ = write!(s, ",\"category\":\"{c}\"");
         }
         s.push('}');

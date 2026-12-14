@@ -84,11 +84,11 @@ function textBox(lines) {
   return box;
 }
 
-function address(a) { return a.hex.replace("ogn-", "").toUpperCase(); }
+function address(a) { return a.hex.replace(/^(ogn|adsl)-/, "").toUpperCase(); }
 function name(a) { return (a.flight || "").trim() || address(a); }
 
 function describe(a) {
-  const out = [name(a), (a.source === "OGN" ? "OGN " : "ICAO ") + address(a),
+  const out = [name(a), (a.source ? a.source + " " : "ICAO ") + address(a),
                "Typ " + (KINDS[a.category] ? KINDS[a.category][0] : "unbekannt")];
   if (a.alt_baro !== undefined) out.push("Höhe " + a.alt_baro + " ft");
   if (a.gs !== undefined) out.push("Geschw. " + Math.round(a.gs) + " kt");

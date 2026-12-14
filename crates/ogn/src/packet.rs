@@ -11,18 +11,17 @@ pub struct Report {
     pub address_type: u8,
     pub lat: f64,
     pub lon: f64,
-    pub alt_m: u32,
+    pub alt_m: i32,
     pub speed_ms: f64,
     pub track_deg: f64,
     pub climb_ms: f64,
-    /// FLARM/OGN-Luftfahrzeugtyp 0-15
-    pub aircraft_type: u8,
+    /// Entsprechende ADS-B-Kategorie, damit Karte und Display sie gleich darstellen
+    pub category: Option<&'static str>,
 }
 
-impl Report {
-    /// Entsprechende ADS-B-Kategorie, damit Karte und Display sie gleich darstellen.
-    pub fn category(&self) -> Option<&'static str> {
-        Some(match self.aircraft_type {
+/// FLARM/OGN-Luftfahrzeugtyp 0-15 -> ADS-B-Kategorie.
+fn category(aircraft_type: u8) -> Option<&'static str> {
+        Some(match aircraft_type {
             1 => "B1",           // Segelflugzeug
             2 | 5 | 8 => "A1",   // Schlepp-, Absetz-, Motorflugzeug
             3 => "A7",           // Hubschrauber
@@ -33,7 +32,6 @@ impl Report {
             13 => "B6",          // Drohne
             _ => return None,
         })
-    }
 }
 
 fn dewhiten(v0: &mut u32, v1: &mut u32) {
@@ -69,7 +67,7 @@ fn signed_vr_decode(value: u32, bits: u32) -> i32 {
     }
 }
 
-fn signed24(value: u32) -> i32 {
+pub(crate) fn signed24(value: u32) -> i32 {
     ((value << 8) as i32) >> 8
 }
 
@@ -111,11 +109,11 @@ pub fn decode(frame: &[u8]) -> Option<Report> {
         address_type: (header >> 24 & 3) as u8,
         lat,
         lon,
-        alt_m: vr_decode(d2 & 0x3FFF, 12),
+        alt_m: vr_decode(d2 & 0x3FFF, 12) as i32,
         speed_ms: vr_decode(d2 >> 14 & 0x3FF, 8) as f64 * 0.1,
         track_deg: (d3 & 0x3FF) as f64 * 360.0 / 1024.0,
         climb_ms: signed_vr_decode(d3 >> 10 & 0x1FF, 6) as f64 * 0.1,
-        aircraft_type: (d3 >> 20 & 0x0F) as u8,
+        category: category((d3 >> 20 & 0x0F) as u8),
     })
 }
 
@@ -185,6 +183,6 @@ mod tests {
         assert_eq!(r.alt_m, 1500);
         assert!((r.speed_ms - 30.0).abs() < 0.5);
         assert_eq!(r.track_deg, 90.0);
-        assert_eq!(r.category(), Some("B1"));
+        assert_eq!(r.category, Some("B1"));
     }
 }

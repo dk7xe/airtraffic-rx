@@ -1,9 +1,11 @@
-//! FSK-Demodulator für beide OGN-Kanäle aus einem 2-MS/s-Strom um 868,3 MHz.
+//! FSK-Demodulator für OGN und ADS-L auf beiden Kanälen aus einem 2-MS/s-Strom um 868,3 MHz.
 //!
 //! Je Kanal: auf 0 Hz mischen, Tiefpass, auf 500 kS/s dezimieren, FM-Diskriminator,
-//! Mittelung über einen Chip (5 Samples), Syncwort-Suche, Manchester, LDPC.
+//! Mittelung über einen Chip (5 Samples), Syncwort-Suche, Manchester, LDPC (OGN) bzw. CRC (ADS-L).
 
+use crate::adsl;
 use crate::ldpc::{Ldpc, BITS, BYTES};
+use adsb::crc::crc24;
 use std::f32::consts::PI;
 
 pub const SAMPLE_RATE: u32 = 2_000_000;
@@ -15,15 +17,25 @@ const TAPS: usize = 48;
 const CUTOFF_HZ: f32 = 110_000.0;
 
 /// Syncwort 0x0AF3656C, Manchester-kodiert (Chips in Sendereihenfolge).
-const SYNC: [u8; 8] = [0xAA, 0x66, 0x55, 0xA5, 0x96, 0x99, 0x96, 0x5A];
+const SYNC_OGN: [u8; 8] = [0xAA, 0x66, 0x55, 0xA5, 0x96, 0x99, 0x96, 0x5A];
+/// ADS-L: 0xF5724B18 (enthält das Längenbyte 24), Manchester-kodiert.
+const SYNC_ADSL: [u8; 8] = [0x55, 0x99, 0x95, 0xA6, 0x9A, 0x65, 0xA9, 0x6A];
 const SYNC_CHIPS: usize = 64;
 const SYNC_MAX_ERRORS: usize = 4;
 const FRAME_CHIPS: usize = SYNC_CHIPS + BITS * 2;
 const WINDOW: usize = FRAME_CHIPS * SPC;
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Protocol {
+    Ogn,
+    Adsl,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Frame {
-    pub data: [u8; BYTES],
+    pub protocol: Protocol,
+    /// OGN: 26 Bytes inkl. FEC; ADS-L: 24 Bytes inkl. CRC
+    pub data: Vec<u8>,
     /// Kanal 0 = 868,2 MHz, 1 = 868,4 MHz
     pub channel: u8,
     /// Signalstärke 0-255
@@ -107,28 +119,47 @@ impl Channel {
         self.soft[at + k * SPC + SPC - 1]
     }
 
-    /// Syncwort-Treffer: (Schwelle, Polarität, Güte).
-    fn sync_at(&self, at: usize) -> Option<(f32, f32, f32)> {
-        // Manchester ist gleichanteilfrei: der Mittelwert ist der Frequenzfehler.
-        let mean = (0..SYNC_CHIPS).map(|k| self.chip_at(at, k)).sum::<f32>() / SYNC_CHIPS as f32;
+    /// Manchester ist gleichanteilfrei: der Mittelwert über das Syncwort ist der Frequenzfehler.
+    fn sync_mean(&self, at: usize) -> f32 {
+        (0..SYNC_CHIPS).map(|k| self.chip_at(at, k)).sum::<f32>() / SYNC_CHIPS as f32
+    }
+
+    /// Syncwort-Treffer: (Polarität, Güte).
+    fn sync_at(&self, at: usize, mean: f32, sync: &[u8; 8]) -> Option<(f32, f32)> {
         let mut errors = 0;
         let mut quality = 0.0;
         for k in 0..SYNC_CHIPS {
-            let one = SYNC[k / 8] & (0x80 >> (k % 8)) != 0;
+            let one = sync[k / 8] & (0x80 >> (k % 8)) != 0;
             let value = self.chip_at(at, k) - mean;
             errors += usize::from((value > 0.0) != one);
             quality += if one { value } else { -value };
+            if errors > SYNC_MAX_ERRORS && k + 1 - errors > SYNC_MAX_ERRORS {
+                return None; // passt weder normal noch invertiert
+            }
         }
         if errors <= SYNC_MAX_ERRORS {
-            Some((mean, 1.0, quality))
+            Some((1.0, quality))
         } else if errors >= SYNC_CHIPS - SYNC_MAX_ERRORS {
-            Some((mean, -1.0, -quality))
+            Some((-1.0, -quality))
         } else {
             None
         }
     }
 
-    fn decode_at(&self, at: usize, polarity: f32, code: &Ldpc) -> Option<[u8; BYTES]> {
+    /// ADS-L: harte Entscheidung je Chippaar, Gültigkeit über die CRC.
+    fn decode_adsl(&self, at: usize, polarity: f32) -> Option<Vec<u8>> {
+        let mut data = vec![0u8; adsl::FRAME_BYTES];
+        for n in 0..adsl::FRAME_BYTES * 8 {
+            let first = self.chip_at(at, SYNC_CHIPS + 2 * n);
+            let second = self.chip_at(at, SYNC_CHIPS + 2 * n + 1);
+            if (second - first) * polarity > 0.0 {
+                data[n / 8] |= 0x80 >> (n % 8);
+            }
+        }
+        (crc24(&data) == 0 && data.iter().any(|&b| b != 0)).then_some(data)
+    }
+
+    fn decode_ogn(&self, at: usize, polarity: f32, code: &Ldpc) -> Option<[u8; BYTES]> {
         let mut llr = [0.0f32; BITS];
         for n in 0..BITS {
             // Chips "01" = 1, "10" = 0; Bytes werden MSB zuerst gesendet.
@@ -139,29 +170,41 @@ impl Channel {
         code.decode(&llr)
     }
 
-    fn search(&mut self, code: &Ldpc, out: &mut Vec<Frame>) {
+    fn search(&mut self, code: Option<&Ldpc>, out: &mut Vec<Frame>) {
         let mut at = 0;
         // SPC Samples Reserve für die Feinsuche nach dem besten Abtastpunkt.
         while at + WINDOW + SPC <= self.soft.len() {
-            if self.sync_at(at).is_none() {
-                at += 1;
-                continue;
-            }
-            let best = (at..at + SPC)
-                .filter_map(|p| self.sync_at(p).map(|s| (p, s)))
-                .max_by(|a, b| a.1 .2.total_cmp(&b.1 .2));
-            let Some((pos, (_, polarity, _))) = best else {
+            let mean = self.sync_mean(at);
+            let found = [(Protocol::Ogn, &SYNC_OGN), (Protocol::Adsl, &SYNC_ADSL)]
+                .into_iter()
+                .find(|(_, sync)| self.sync_at(at, mean, sync).is_some());
+            let Some((protocol, sync)) = found else {
                 at += 1;
                 continue;
             };
-            if let Some(data) = self.decode_at(pos, polarity, code) {
-                let level = self.level[pos..pos + WINDOW].iter().sum::<f32>() / WINDOW as f32;
+            let best = (at..at + SPC)
+                .filter_map(|p| self.sync_at(p, self.sync_mean(p), sync).map(|s| (p, s)))
+                .max_by(|a, b| a.1 .1.total_cmp(&b.1 .1));
+            let Some((pos, (polarity, _))) = best else {
+                at += 1;
+                continue;
+            };
+            let data = match protocol {
+                Protocol::Ogn => code
+                    .and_then(|c| self.decode_ogn(pos, polarity, c))
+                    .map(|d| d.to_vec()),
+                Protocol::Adsl => self.decode_adsl(pos, polarity),
+            };
+            if let Some(data) = data {
+                let length = (SYNC_CHIPS + data.len() * 16) * SPC;
+                let level = self.level[pos..pos + length].iter().sum::<f32>() / length as f32;
                 out.push(Frame {
+                    protocol,
                     data,
                     channel: self.number,
                     signal: (level * 2.0).min(255.0) as u8,
                 });
-                at = pos + WINDOW - SPC;
+                at = pos + length - SPC;
             } else {
                 at += SPC;
             }
@@ -175,11 +218,12 @@ impl Channel {
 pub struct Demodulator {
     taps: [f32; TAPS],
     channels: [Channel; 2],
-    code: Ldpc,
+    /// ohne Prüftabelle wird nur ADS-L dekodiert
+    code: Option<Ldpc>,
 }
 
 impl Demodulator {
-    pub fn new(code: Ldpc) -> Self {
+    pub fn new(code: Option<Ldpc>) -> Self {
         Self {
             taps: lowpass(),
             channels: [Channel::new(0, -100_000.0), Channel::new(1, 100_000.0)],
@@ -191,7 +235,7 @@ impl Demodulator {
     pub fn process(&mut self, iq: &[u8], out: &mut Vec<Frame>) {
         for ch in &mut self.channels {
             ch.filter(iq, &self.taps);
-            ch.search(&self.code, out);
+            ch.search(self.code.as_ref(), out);
         }
     }
 }
@@ -202,16 +246,17 @@ mod tests {
     use crate::ldpc::tests::{test_code, test_encode};
 
     /// Erzeugt synthetisches IQ: Syncwort + Manchester-Daten als 2-FSK ±50 kHz.
-    fn modulate(frame: &[u8; BYTES], offset_hz: f32, error_hz: f32) -> Vec<u8> {
+    fn modulate(sync: &[u8; 8], frame: &[u8], offset_hz: f32, error_hz: f32) -> Vec<u8> {
         let mut chips: Vec<bool> = (0..SYNC_CHIPS)
-            .map(|k| SYNC[k / 8] & (0x80 >> (k % 8)) != 0)
+            .map(|k| sync[k / 8] & (0x80 >> (k % 8)) != 0)
             .collect();
-        for n in 0..BITS {
+        for n in 0..frame.len() * 8 {
             let one = frame[n / 8] & (0x80 >> (n % 8)) != 0;
             chips.push(!one);
             chips.push(one);
         }
         let silence = 3000;
+        // genug Nachlauf, weil die Suche das längere OGN-Fenster abwartet
         let per_chip = 20;
         let total = silence * 2 + chips.len() * per_chip;
         let mut phase = 0.0f32;
@@ -239,20 +284,35 @@ mod tests {
             *b = (i as u8).wrapping_mul(37).wrapping_add(11);
         }
         test_encode(&code, &mut frame);
-        let iq = modulate(&frame, offset_hz, error_hz);
-        let mut demod = Demodulator::new(code);
+        let iq = modulate(&SYNC_OGN, &frame, offset_hz, error_hz);
+        let mut demod = Demodulator::new(Some(code));
         let mut out = Vec::new();
         for block in iq.chunks(4096) {
             demod.process(block, &mut out);
         }
         assert_eq!(out.len(), 1, "Frames: {out:?}");
-        assert_eq!((out[0].data, out[0].channel), (frame, channel));
+        assert_eq!((out[0].protocol, out[0].channel), (Protocol::Ogn, channel));
+        assert_eq!(out[0].data, frame.to_vec());
     }
 
     #[test]
     fn decodes_both_channels() {
         roundtrip(-100_000.0, 0.0, 0);
         roundtrip(100_000.0, 0.0, 1);
+    }
+
+    #[test]
+    fn decodes_adsl_without_ogn_table() {
+        let frame = crate::adsl::tests::sample_frame();
+        let iq = modulate(&SYNC_ADSL, &frame, -100_000.0, 5_000.0);
+        let mut demod = Demodulator::new(None);
+        let mut out = Vec::new();
+        for block in iq.chunks(4096) {
+            demod.process(block, &mut out);
+        }
+        assert_eq!(out.len(), 1, "Frames: {out:?}");
+        assert_eq!((out[0].protocol, out[0].channel), (Protocol::Adsl, 0));
+        assert_eq!(out[0].data, frame.to_vec());
     }
 
     #[test]
