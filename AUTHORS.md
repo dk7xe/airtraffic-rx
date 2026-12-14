@@ -1,9 +1,9 @@
-# Mitwirkende
+# Contributors
 
-- **Claude** (KI-Modell Claude Sonnet 5.5 von Anthropic, über Claude Code):
-  Hauptmitwirkender. Quelltext, Tests und Dokumentation.
-- **dk7xe** (https://github.com/dk7xe): Autor und Projektinhaber. Idee, Anforderungen, Hardware, Aufbau und Erprobung am Empfänger.
+- **Claude** (AI model Claude Sonnet 5.5 by Anthropic, through Claude Code):
+  main contributor. Source code, tests and documentation.
+- **dk7xe** (https://github.com/dk7xe): author and project owner. Idea, requirements,
+  hardware, assembly and field testing of the receiver.
 
-Zum Copyright-Vermerk in [LICENSE](LICENSE): Urheber im rechtlichen Sinn können nur
-Menschen sein. Die Nennung von Claude gibt an, wer den Code geschrieben hat, und
-begründet keine Rechte.
+About the copyright notice in [LICENSE](LICENSE): only humans can be authors in the legal
+sense. Naming Claude states who wrote the code and creates no rights.

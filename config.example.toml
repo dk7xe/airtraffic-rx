@@ -1,36 +1,36 @@
-# Dongle 1: ADS-B bei 1090 MHz
+# Dongle 1: ADS-B on 1090 MHz
 [adsb]
-serial = "ADSB0001"      # vorher setzen: rtl_eeprom -s ADSB0001
+serial = "ADSB0001"      # set it first: rtl_eeprom -s ADSB0001
 center_hz = 1090000000
 sample_rate = 2000000
-gain_tenth_db = 420      # E4000 hat diskrete Stufen (max. 42 dB); weglassen = AGC
+gain_tenth_db = 420      # the E4000 has discrete steps (max. 42 dB); omit = AGC
 ppm = 0
 
-# Ausgaben (Port 0 = aus)
+# Outputs (port 0 = off)
 [output]
-beast_port = 30005       # Beast-Binär, für readsb/tar1090
-sbs_port = 30003         # SBS-1/BaseStation-Text
-# json_dir = "/run/airtraffic-rx" # aircraft.json; Verzeichnis muss existieren
+beast_port = 30005       # Beast binary, for readsb/tar1090
+sbs_port = 30003         # SBS-1/BaseStation text
+# json_dir = "/run/airtraffic-rx" # aircraft.json; the directory must exist
 print = false
 
-# TFT-Statusanzeige (PiTFT 2.8") und GPS
+# TFT status display (PiTFT 2.8") and GPS
 [status]
 display = true
 gps = true
 # framebuffer = "/dev/fb0"
 # gpsd = "127.0.0.1:2947"
 
-# Dongle 2: OGN + ADS-L bei 868.3 MHz (868.2 / 868.4 MHz im Band)
+# Dongle 2: OGN + ADS-L on 868.3 MHz (868.2 / 868.4 MHz within the band)
 [ogn]
 serial = "OGN00001"
-# ldpc_table = "ldpc.cpp"   # LDPC-Prüftabelle, siehe README
+# ldpc_table = "ldpc.cpp"   # LDPC parity check table, see README
 center_hz = 868300000
 sample_rate = 2000000
 gain_tenth_db = 340
 ppm = 0
 
-# Karte im Browser (Port 0 = aus)
+# Map in the browser (port 0 = off)
 [web]
 port = 8080
-# station_lat = 48.0   # nur ohne GPS-Fix verwendet
+# station_lat = 48.0   # only used without a GPS fix
 # station_lon = 11.0

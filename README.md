@@ -1,22 +1,25 @@
 # airtraffic-rx
 
-ADS-B-, OGN- und ADS-L-Empfänger in Rust für Raspberry Pi 5 mit zwei RTL-SDR (E4000).
+ADS-B, OGN and ADS-L receiver written in Rust for the Raspberry Pi 5 with two RTL-SDR
+dongles (E4000).
 
-| Dongle | Frequenz | Inhalt |
+| Dongle | Frequency | Content |
 |---|---|---|
 | 1 | 1090 MHz | ADS-B |
-| 2 | 868,3 MHz | OGN + ADS-L |
+| 2 | 868.3 MHz | OGN + ADS-L |
 
-## Aufbau
+## Layout
 
-- `crates/sdr-core` – IQ-Quellen (Datei, RTL-SDR)  und Konfiguration
-- `crates/adsb` – Demodulator, CRC24, Nachrichtendekodierung
-- `crates/rx` – Binary `airtraffic-rx`
+- `crates/sdr-core` – IQ sources (file, RTL-SDR) and configuration
+- `crates/adsb` – demodulator, CRC24, message decoding, tracks, outputs
+- `crates/ogn` – OGN and ADS-L demodulator and decoders
+- `crates/status` – TFT status display, GPS client, network status
+- `crates/rx` – the `airtraffic-rx` binary and web server
 
-## Einrichtung des Pi
+## Setting up the Pi
 
-SD-Karte mit dem Raspberry Pi Imager beschreiben: **Raspberry Pi OS Lite (64-bit)**,
-SSH aktivieren. Empfohlen: 27-W-Netzteil (5 V / 5 A) und Active Cooler.
+Write the SD card with the Raspberry Pi Imager: **Raspberry Pi OS Lite (64-bit)**, with SSH
+enabled. Recommended: the 27 W power supply (5 V / 5 A) and the Active Cooler.
 
 ```sh
 sudo apt update && sudo apt full-upgrade -y
@@ -26,12 +29,12 @@ echo 'blacklist dvb_usb_rtl28xxu' | sudo tee /etc/modprobe.d/blacklist-rtl.conf
 sudo reboot
 ```
 
-Seriennummern einmalig setzen, dabei immer nur **einen** Dongle einstecken
-und ihn danach neu einstecken:
+Set the serial numbers once. Plug in only **one** dongle at a time and replug it
+afterwards:
 
 ```sh
-rtl_eeprom -d 0 -s ADSB0001   # Dongle für 1090 MHz
-rtl_eeprom -d 0 -s OGN00001   # Dongle für 868 MHz
+rtl_eeprom -d 0 -s ADSB0001   # dongle for 1090 MHz
+rtl_eeprom -d 0 -s OGN00001   # dongle for 868 MHz
 ```
 
 ## Build
@@ -41,23 +44,25 @@ cargo test
 cargo build --release --features rtlsdr
 ```
 
-## TFT-Display und GPS
+## TFT display and GPS
 
-Adafruit PiTFT 2.8" (320x240) aktivieren (kapazitive Variante: `pitft28-capacitive`):
+Enable the Adafruit PiTFT 2.8" (320x240); for the capacitive model use
+`pitft28-capacitive`:
 
 ```sh
 echo 'dtoverlay=pitft28-resistive,rotate=90' | sudo tee -a /boot/firmware/config.txt
 sudo reboot
 ```
 
-`airtraffic-rx run` zeigt darauf GPS (Fix, Satelliten, Position, Höhe), Empfangszähler,
-das letzte Signal und den Netzwerkstatus. Die GPS-Daten kommen von `gpsd` (siehe unten). Für den Internet-Test wird alle 15 s eine TCP-Verbindung
-zu 1.1.1.1:443 aufgebaut. OGN und ADS-L empfängt der zweite Dongle.
+`airtraffic-rx run` shows GPS (fix, satellites, position, altitude), reception counters,
+the last signal and the network status on it. GPS data comes from `gpsd` (see below). To
+test internet access, a TCP connection to 1.1.1.1:443 is opened every 15 s. OGN and ADS-L
+are received by the second dongle.
 
-## GPS und Uhrzeit (gpsd + chrony)
+## GPS and time (gpsd + chrony)
 
-In `deploy/gpsd.default` steht der Gerätename des u-blox 6; bei anderem GPS anpassen
-(`ls /dev/serial/by-id`).
+`deploy/gpsd.default` contains the device name of a u-blox 6 receiver; change it for a
+different GPS (`ls /dev/serial/by-id`).
 
 ```sh
 sudo apt install -y gpsd gpsd-clients chrony
@@ -67,57 +72,58 @@ sudo systemctl enable gpsd
 sudo systemctl restart gpsd chrony
 ```
 
-Prüfen: `cgps` (GPS), `chronyc sources` (Zeitquellen).
+Check with `cgps` (GPS) and `chronyc sources` (time sources).
 
-## OGN (zweiter Dongle)
+## OGN and ADS-L (second dongle)
 
-Die Prüftabelle der Fehlerkorrektur ist nicht Teil dieses Projekts, denn die Referenz
-hat keine Lizenzangabe. Sie wird zur Laufzeit aus deren `ldpc.cpp` gelesen:
+The parity check table for OGN error correction is not part of this project, because the
+reference implementation states no license. It is read at run time from its `ldpc.cpp`:
 
 ```sh
 curl -o ldpc.cpp https://raw.githubusercontent.com/pjalocha/ogn-tracker/main/src/ldpc.cpp
 systemctl --user restart airtraffic-rx
 ```
 
-Ohne die Datei bleibt OGN abgeschaltet; ADS-L braucht sie nicht. FLARM wird nicht dekodiert.
-ADS-L folgt der EASA-Spezifikation "ADS-L 4 SRD-860" Issue 2: Traffic-Payload auf dem M-Band
-(868,2 / 868,4 MHz). O-Band (869,525 MHz) und die übrigen Payloads werden nicht empfangen.
+Without this file OGN stays disabled; ADS-L does not need it. FLARM is not decoded.
 
-## Karte im Browser
+ADS-L follows the EASA specification "ADS-L 4 SRD-860" Issue 2: the traffic payload on the
+M-band (868.2 / 868.4 MHz). The O-band (869.525 MHz) and the other payloads are not
+received.
 
-`airtraffic-rx run` startet auf Port 8080 eine Karte: `http://airtraffic-rx.local:8080/`.
-Rechts neben der Karte stehen dieselben Statusangaben wie auf dem Display (auf schmalen
-Bildschirmen darunter).
-Flugzeuge mit Position erscheinen als Symbole, die eigene Station als Antenne
-(GPS-Position, sonst `station_lat`/`station_lon` aus `[web]`).
-Der Browser lädt Leaflet (unpkg.com) und Kartenkacheln (openstreetmap.org) aus dem Internet.
-Der Server hat **keine Anmeldung**: jeder im lokalen Netz sieht auch die Stationsposition.
-Den Port nicht ins Internet weiterleiten.
+## Web map
+
+`airtraffic-rx run` serves a map on port 8080: `http://airtraffic-rx.local:8080/`.
+A column to the right of the map shows the same status information as the display (below
+the map on narrow screens). Aircraft with a position appear as symbols, your own station as
+an antenna (GPS position, otherwise `station_lat`/`station_lon` from `[web]`).
+The browser loads Leaflet (unpkg.com) and map tiles (openstreetmap.org) from the internet.
+The server has **no login**: everyone on the local network can also see the station
+position. Do not forward the port to the internet.
 
 ## Autostart
 
-Als systemd-Benutzerdienst, ohne `sudo` (Projekt liegt in `~/airtraffic-rx`, Release ist gebaut):
+As a systemd user service, without `sudo` (project in `~/airtraffic-rx`, release built):
 
 ```sh
 mkdir -p ~/.config/systemd/user
 cp deploy/airtraffic-rx.service ~/.config/systemd/user/
-loginctl enable-linger        # startet den Dienst beim Booten, ohne Anmeldung
+loginctl enable-linger        # starts the service at boot, without a login
 systemctl --user daemon-reload
 systemctl --user enable --now airtraffic-rx
 ```
 
-Status: `systemctl --user status airtraffic-rx`, Protokoll: `journalctl --user -u airtraffic-rx -f`,
-nach einem neuen Build: `systemctl --user restart airtraffic-rx`.
+Status: `systemctl --user status airtraffic-rx`, log: `journalctl --user -u airtraffic-rx -f`,
+after a new build: `systemctl --user restart airtraffic-rx`.
 
-## Live-Betrieb
+## Running by hand
 
 ```sh
-cp config.example.toml config.toml   # Seriennummern anpassen
-sudo install -d -o "$USER" /run/airtraffic-rx   # für aircraft.json, nach jedem Neustart nötig
+cp config.example.toml config.toml   # adjust the serial numbers
+sudo install -d -o "$USER" /run/airtraffic-rx   # for aircraft.json, needed after each reboot
 RUST_LOG=info ./target/release/airtraffic-rx run --config config.toml
 ```
 
-## Test mit Aufnahme
+## Testing with a recording
 
 ```sh
 rtl_sdr -f 1090000000 -s 2000000 -g 40 -n 20000000 adsb.iq
@@ -126,17 +132,19 @@ rtl_sdr -f 1090000000 -s 2000000 -g 40 -n 20000000 adsb.iq
 
 ## Status
 
-- [x] IQ-Dateiquelle, Config
-- [x] ADS-B: Demod, CRC, Callsign-Dekodierung
-- [x] RTL-SDR-Hardwarequelle (eigenes FFI auf librtlsdr, Feature `rtlsdr`)
-- [x] ADS-B: CPR-Position, Höhe, Geschwindigkeit, Track-Manager
-- [x] Beast (30005), SBS-1 (30003), `aircraft.json` (alles ungetestet; tar1090 kann per Beast oder JSON andocken)
-- [x] OGN, ADS-L (noch ohne Test mit echten Sendern)
+- [x] IQ file source, configuration
+- [x] ADS-B: demodulation, CRC, callsign decoding
+- [x] RTL-SDR hardware source (own FFI bindings to librtlsdr, feature `rtlsdr`)
+- [x] ADS-B: CPR position, altitude, velocity, track manager
+- [x] Beast (30005), SBS-1 (30003), `aircraft.json` (all untested; tar1090 can connect via Beast or JSON)
+- [x] OGN, ADS-L (not yet tested with real transmitters)
 
-## Quellen und Lizenzen
+Log messages and source code comments are in German.
 
-airtraffic-rx steht unter der BSD-3-Clause-Lizenz ([LICENSE](LICENSE)). Verwendete Software und
-Quellen: [QUELLEN.md](QUELLEN.md). Autor ist [dk7xe](https://github.com/dk7xe),
-Hauptmitwirkender Claude (Anthropic), siehe
-[AUTHORS.md](AUTHORS.md). Mit dem Feature `rtlsdr` gebaute Programme dürfen wegen
-librtlsdr nur unter Einhaltung der GPL weitergegeben werden.
+## License and sources
+
+airtraffic-rx is released under the BSD 3-Clause License ([LICENSE](LICENSE)). Software and
+sources used: [THIRD_PARTY.md](THIRD_PARTY.md). The author is
+[dk7xe](https://github.com/dk7xe), the main contributor is Claude (Anthropic), see
+[AUTHORS.md](AUTHORS.md). Programs built with the `rtlsdr` feature may only be
+redistributed under the terms of the GPL because of librtlsdr.

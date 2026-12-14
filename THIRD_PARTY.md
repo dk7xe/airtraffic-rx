@@ -1,58 +1,58 @@
-# Software-Quellen und Lizenzen
+# Third-party software, sources and licenses
 
-Stand: 2026-12-14. Der Quelltext von airtraffic-rx steht unter der BSD-3-Clause-Lizenz, siehe
-[LICENSE](LICENSE). Fremde Quelltexte sind nicht in diesem Repository enthalten.
+As of 2026-12-14. The source code of airtraffic-rx is released under the BSD 3-Clause
+License, see [LICENSE](LICENSE). No third-party source code is included in this repository.
 
-## Systembibliotheken (auf dem Pi installiert, dynamisch gelinkt)
+## System libraries (installed on the Pi, dynamically linked)
 
-| Software | Lizenz | Quelle |
+| Software | License | Source |
 |---|---|---|
 | librtlsdr (Osmocom rtl-sdr) | GPL-2.0-or-later | https://gitea.osmocom.org/sdr/rtl-sdr |
-| libusb-1.0 (von librtlsdr genutzt) | LGPL-2.1-or-later | https://github.com/libusb/libusb |
+| libusb-1.0 (used by librtlsdr) | LGPL-2.1-or-later | https://github.com/libusb/libusb |
 
-**Wichtig für fertige Programme:** Mit dem Feature `rtlsdr` wird gegen librtlsdr (GPL)
-gelinkt. Wer ein so gebautes Programm weitergibt (Binärdatei, SD-Karten-Image), muss
-dafür die Bedingungen der GPL einhalten, unabhängig von der Lizenz dieses Quelltexts.
+**Important for built programs:** the `rtlsdr` feature links against librtlsdr (GPL).
+Anyone who passes on a program built this way (binary, SD card image) has to comply with
+the GPL for it, regardless of the license of this source code.
 
-## Dienste (eigenständige Programme, nur über Schnittstellen genutzt)
+## Services (separate programs, used only through their interfaces)
 
-| Software | Lizenz | Quelle |
+| Software | License | Source |
 |---|---|---|
-| gpsd (JSON über TCP) | BSD-2-Clause | https://gpsd.io |
-| chrony (Zeit aus gpsd) | GPL-2.0 | https://chrony-project.org |
+| gpsd (JSON over TCP) | BSD-2-Clause | https://gpsd.io |
+| chrony (time from gpsd) | GPL-2.0 | https://chrony-project.org |
 
-## Webkarte (lädt der Browser zur Laufzeit)
+## Web map (loaded by the browser at run time)
 
-| Software / Daten | Lizenz | Quelle |
+| Software / data | License | Source |
 |---|---|---|
-| Leaflet 1.9.4 | BSD-2-Clause | https://leafletjs.com (über unpkg.com) |
-| Kartendaten OpenStreetMap | ODbL 1.0, Namensnennung auf der Karte | https://www.openstreetmap.org/copyright |
+| Leaflet 1.9.4 | BSD-2-Clause | https://leafletjs.com (via unpkg.com) |
+| OpenStreetMap map data | ODbL 1.0, attribution shown on the map | https://www.openstreetmap.org/copyright |
 
-Für die Kacheln von tile.openstreetmap.org gilt zusätzlich die Nutzungsrichtlinie:
+The tiles from tile.openstreetmap.org are also subject to the tile usage policy:
 https://operations.osmfoundation.org/policies/tiles/
 
-## Protokolle und Referenzen
+## Protocols and references
 
-- **Mode S / ADS-B:** eigene Implementierung nach den öffentlich beschriebenen Verfahren
-  (CRC, CPR). Testwerte nach Junzi Sun, "The 1090MHz Riddle", https://mode-s.org
-- **ADS-L:** eigene Implementierung nach EASA "ADS-L 4 SRD-860", Issue 2
-  (https://www.easa.europa.eu). Die Spezifikation liegt nicht im Repository.
-- **OGN-Tracker:** eigener Code; die Protokollangaben (Funkparameter, Rahmenaufbau,
-  Feldkodierung) stammen aus https://github.com/pjalocha/ogn-tracker von Pawel Jalocha.
-  Dort wurde keine Lizenzdatei gefunden. Deshalb ist nichts daraus übernommen; die
-  LDPC-Prüftabelle (`ldpc.cpp`) lädt jeder Nutzer selbst, sie wird erst zur Laufzeit
-  gelesen und darf nicht mit eingecheckt werden.
+- **Mode S / ADS-B:** own implementation of the publicly described methods (CRC, CPR).
+  Test values from Junzi Sun, "The 1090MHz Riddle", https://mode-s.org
+- **ADS-L:** own implementation following EASA "ADS-L 4 SRD-860", Issue 2
+  (https://www.easa.europa.eu). The specification is not included in the repository.
+- **OGN tracker:** own code; the protocol facts (radio parameters, frame layout, field
+  encoding) come from https://github.com/pjalocha/ogn-tracker by Pawel Jalocha. No license
+  file was found there, so nothing is copied from it. Every user downloads the LDPC parity
+  check table (`ldpc.cpp`) themselves; it is only read at run time and must not be
+  committed.
 
-## Schriften
+## Fonts
 
-Die Display-Schriften kommen aus `embedded-graphics` und gehen auf die gemeinfreien
-X11-Schriften "misc-fixed" zurück.
+The display fonts come from `embedded-graphics` and are derived from the public domain X11
+"misc-fixed" fonts.
 
-## Rust-Crates (über Cargo geladen)
+## Rust crates (downloaded by Cargo)
 
-`*` = direkte Abhängigkeit. Die vollständigen Lizenztexte liegen den Crates bei.
+`*` = direct dependency. The full license texts are shipped with the crates.
 
-| Crate | Version | Lizenz (SPDX) | Quelle |
+| Crate | Version | License (SPDX) | Source |
 |---|---|---|---|
 | aho-corasick | 1.1.5 | Unlicense OR MIT | https://github.com/BurntSushi/aho-corasick |
 | anstream | 1.0.1 | MIT OR Apache-2.0 | https://github.com/rust-cli/anstyle.git |

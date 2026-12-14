@@ -1,5 +1,5 @@
 [Unit]
-Description=airtraffic-rx: ADS-B, OGN und ADS-L Empfänger mit Statusanzeige und Karte
+Description=airtraffic-rx: ADS-B, OGN and ADS-L receiver with status display and map
 
 [Service]
 WorkingDirectory=%h/airtraffic-rx
