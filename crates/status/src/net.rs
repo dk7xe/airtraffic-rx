@@ -52,19 +52,53 @@ fn internet_reachable() -> bool {
     TcpStream::connect_timeout(&target, Duration::from_secs(3)).is_ok()
 }
 
-pub fn spawn(shared: Shared) {
-    thread::spawn(move || loop {
-        let host = hostname();
-        let ipv4 = local_ip(false);
-        let ipv6 = local_ip(true).or_else(link_local_ipv6);
-        let internet = internet_reachable();
-        {
-            let mut s = shared.lock().unwrap();
-            s.hostname = host;
-            s.ipv4 = ipv4;
-            s.ipv6 = ipv6;
-            s.internet = Some(internet);
+/// (LAN verbunden, WLAN verbunden), aus `/sys/class/net`.
+fn link_state() -> (bool, bool) {
+    let (mut lan, mut wlan) = (false, false);
+    let Ok(interfaces) = std::fs::read_dir("/sys/class/net") else {
+        return (lan, wlan);
+    };
+    for entry in interfaces.flatten() {
+        let path = entry.path();
+        // Nur echte Hardware (kein lo, Bridge, VPN, ...).
+        if !path.join("device").exists() {
+            continue;
         }
-        thread::sleep(Duration::from_secs(15));
+        let up = std::fs::read_to_string(path.join("operstate")).is_ok_and(|s| s.trim() == "up");
+        if path.join("wireless").exists() || path.join("phy80211").exists() {
+            wlan |= up;
+        } else {
+            lan |= up;
+        }
+    }
+    (lan, wlan)
+}
+
+pub fn spawn(shared: Shared) {
+    thread::spawn(move || {
+        let mut last_links = (false, false);
+        let mut ticks = 0u32;
+        loop {
+            let links = link_state();
+            {
+                let mut s = shared.lock().unwrap();
+                (s.lan_up, s.wlan_up) = links;
+            }
+            // Adressen und Internet alle 15 s, sofort nach einem Verbindungswechsel.
+            if ticks % 5 == 0 || links != last_links {
+                let host = hostname();
+                let ipv4 = local_ip(false);
+                let ipv6 = local_ip(true).or_else(link_local_ipv6);
+                let internet = internet_reachable();
+                let mut s = shared.lock().unwrap();
+                s.hostname = host;
+                s.ipv4 = ipv4;
+                s.ipv6 = ipv6;
+                s.internet = Some(internet);
+            }
+            last_links = links;
+            ticks = ticks.wrapping_add(1);
+            thread::sleep(Duration::from_secs(3));
+        }
     });
 }

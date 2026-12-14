@@ -39,6 +39,10 @@ pub struct Status {
     pub ipv4: Option<String>,
     pub ipv6: Option<String>,
     pub internet: Option<bool>,
+    /// Kabelnetz verbunden
+    pub lan_up: bool,
+    /// WLAN verbunden
+    pub wlan_up: bool,
 }
 
 pub type Shared = Arc<Mutex<Status>>;

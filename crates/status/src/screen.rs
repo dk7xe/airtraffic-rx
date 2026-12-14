@@ -51,6 +51,10 @@ pub enum Style {
     Normal,
     Good,
     Bad,
+    /// Schnittstelle verbunden (grün, fett)
+    Up,
+    /// Schnittstelle nicht verbunden (rot, fett)
+    Down,
 }
 
 /// Großkreisentfernung in km.
@@ -66,8 +70,11 @@ fn opt<T>(v: Option<T>, f: impl Fn(T) -> String) -> String {
     v.map(f).unwrap_or_else(|| "-".into())
 }
 
+/// Ein Textabschnitt in einer Farbe; eine Zeile besteht aus einem oder mehreren.
+pub type Row = Vec<(Style, String)>;
+
 /// Die Textzeilen der Anzeige.
-pub fn lines(s: &Status, now: Instant) -> Vec<(Style, String)> {
+pub fn lines(s: &Status, now: Instant) -> Vec<Row> {
     use Style::*;
     let mut out = Vec::new();
     let g = &s.gps;
@@ -149,7 +156,15 @@ pub fn lines(s: &Status, now: Instant) -> Vec<(Style, String)> {
         out.push((Normal, String::new()));
     }
 
-    out.push((Header, "NETZWERK".into()));
+    let mut rows: Vec<Row> = out.into_iter().map(|span| vec![span]).collect();
+    let link = |up: bool| if up { Up } else { Down };
+    rows.push(vec![
+        (Header, "NETZWERK - ".into()),
+        (link(s.lan_up), "LAN".into()),
+        (Header, " - ".into()),
+        (link(s.wlan_up), "WLAN".into()),
+    ]);
+    let mut out = Vec::new();
     out.push((Normal, format!("Host {}", s.hostname.as_deref().unwrap_or("-"))));
     out.push((Normal, format!("IPv4 {}", s.ipv4.as_deref().unwrap_or("-"))));
     out.push((Normal, format!("IPv6 {}", s.ipv6.as_deref().unwrap_or("-"))));
@@ -158,27 +173,31 @@ pub fn lines(s: &Status, now: Instant) -> Vec<(Style, String)> {
         Some(false) => (Bad, "Internet: nicht erreichbar".into()),
         None => (Normal, "Internet: wird geprüft".into()),
     });
-    out
+    rows.extend(out.into_iter().map(|span| vec![span]));
+    rows
 }
 
 /// Zeichnet den Status in `canvas`.
 pub fn render(s: &Status, now: Instant, canvas: &mut Canvas) {
     canvas.pixels.fill(0);
-    for (i, (style, text)) in lines(s, now).iter().enumerate() {
-        let (font, color) = match style {
-            Style::Header => (&FONT_7X13_BOLD, Rgb565::CYAN),
-            Style::Normal => (&FONT_7X13, Rgb565::WHITE),
-            Style::Good => (&FONT_7X13, Rgb565::GREEN),
-            Style::Bad => (&FONT_7X13, Rgb565::CSS_ORANGE),
-        };
+    for (i, row) in lines(s, now).iter().enumerate() {
         let y = 1 + i as i32 * LINE_HEIGHT;
-        let _ = Text::with_baseline(
-            text,
-            Point::new(3, y),
-            MonoTextStyle::new(font, color),
-            Baseline::Top,
-        )
-        .draw(canvas);
+        let mut at = Point::new(3, y);
+        for (style, text) in row {
+            let (font, color) = match style {
+                Style::Header => (&FONT_7X13_BOLD, Rgb565::CYAN),
+                Style::Normal => (&FONT_7X13, Rgb565::WHITE),
+                Style::Good => (&FONT_7X13, Rgb565::GREEN),
+                Style::Bad => (&FONT_7X13, Rgb565::CSS_ORANGE),
+                Style::Up => (&FONT_7X13_BOLD, Rgb565::GREEN),
+                Style::Down => (&FONT_7X13_BOLD, Rgb565::RED),
+            };
+            let style = MonoTextStyle::new(font, color);
+            // `draw` liefert die Position hinter dem Text für den nächsten Abschnitt.
+            // Der Fehlertyp ist `Infallible`, das Muster passt also immer.
+            let Ok(next) = Text::with_baseline(text, at, style, Baseline::Top).draw(canvas);
+            at = next;
+        }
     }
 }
 
@@ -214,8 +233,21 @@ mod tests {
         s.gps.lon = Some(-111.0);
         let l = lines(&s, now);
         assert!(l.len() * LINE_HEIGHT as usize <= HEIGHT);
-        for (_, text) in &l {
-            assert!(text.chars().count() * 7 + 3 <= WIDTH, "zu lang: {text}");
+        for row in &l {
+            let chars: usize = row.iter().map(|(_, t)| t.chars().count()).sum();
+            assert!(chars * 7 + 3 <= WIDTH, "zu lang: {row:?}");
         }
+    }
+
+    #[test]
+    fn network_header_shows_link_state() {
+        let s = Status {
+            lan_up: true,
+            ..Status::default()
+        };
+        let rows = lines(&s, Instant::now());
+        let header = rows.iter().find(|r| r[0].1.starts_with("NETZWERK")).unwrap();
+        assert_eq!(header[1], (Style::Up, "LAN".to_string()));
+        assert_eq!(header[3], (Style::Down, "WLAN".to_string()));
     }
 }
