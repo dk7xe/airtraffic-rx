@@ -128,7 +128,11 @@ rtl_sdr -f 1090000000 -s 2000000 -g 40 -n 20000000 adsb.iq
 
 - [x] IQ-Dateiquelle, Config
 - [x] ADS-B: Demod, CRC, Callsign-Dekodierung
-- [x] RTL-SDR-Hardwarequelle (eigenes FFI auf librtlsdr, Feature `rtlsdr`, ungetestet)
+- [x] RTL-SDR-Hardwarequelle (eigenes FFI auf librtlsdr, Feature `rtlsdr`)
 - [x] ADS-B: CPR-Position, Höhe, Geschwindigkeit, Track-Manager
 - [x] Beast (30005), SBS-1 (30003), `aircraft.json` (alles ungetestet; tar1090 kann per Beast oder JSON andocken)
 - [x] OGN, ADS-L (noch ohne Test mit echten Sendern)
+
+## Quellen und Lizenzen
+
+Siehe [QUELLEN.md](QUELLEN.md).
