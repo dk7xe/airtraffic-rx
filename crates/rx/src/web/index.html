@@ -51,6 +51,7 @@
   .airspace-switch label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
   .airspace-switch div { color: #ffa02e; margin-top: 4px; }
   .airspace-switch div:empty { display: none; }
+  .airspace-switch[hidden] { display: none; }
   #table { position: absolute; inset: 0; z-index: 1050; overflow: auto; padding: 10px 14px;
            background: #111418; color: #f2f2f2; }
   #table[hidden] { display: none; }
@@ -121,6 +122,7 @@
           <option value="nautical">Nautical (NM, ft, kt)</option>
         </select></label>
         <label>TFT status display <input type="checkbox" name="display"></label>
+        <label>Show airspaces <input type="checkbox" name="airspaces"></label>
       </fieldset>
       <fieldset>
         <legend>Save</legend>
@@ -159,7 +161,6 @@ const airspaces = L.layerGroup();
 let airspacesLoaded = false;
 
 async function showAirspaces(on, note) {
-  try { localStorage.setItem("airspace", on ? "1" : ""); } catch (e) {}
   note.textContent = "";
   if (!on) { airspaces.remove(); return; }
   airspaces.addTo(map);
@@ -187,18 +188,31 @@ async function showAirspaces(on, note) {
   }
 }
 
+// The settings decide whether airspaces are offered at all, the box on the map
+// whether this browser shows them.
+let offerAirspaces = () => {};
+
 const airspaceSwitch = L.control({ position: "topright" });
 airspaceSwitch.onAdd = () => {
   const box = L.DomUtil.create("div", "airspace-switch");
+  box.hidden = true;
   const label = L.DomUtil.create("label", "", box);
   const input = L.DomUtil.create("input", "", label);
   input.type = "checkbox";
   label.append("Airspaces");
   const note = L.DomUtil.create("div", "", box);
   L.DomEvent.disableClickPropagation(box);
-  input.addEventListener("change", () => showAirspaces(input.checked, note));
-  try { input.checked = localStorage.getItem("airspace") === "1"; } catch (e) {}
-  if (input.checked) showAirspaces(true, note);
+  input.addEventListener("change", () => {
+    try { localStorage.setItem("airspace", input.checked ? "1" : "0"); } catch (e) {}
+    showAirspaces(input.checked, note);
+  });
+  input.checked = true;
+  try { input.checked = localStorage.getItem("airspace") !== "0"; } catch (e) {}
+  offerAirspaces = offered => {
+    if (box.hidden === !offered) return;
+    box.hidden = !offered;
+    showAirspaces(offered && input.checked, note);
+  };
   return box;
 };
 airspaceSwitch.addTo(map);
@@ -547,6 +561,7 @@ function fill(reply) {
   gainOptions(f.ogn_gain, reply.gains, ogn.gain_tenth_db);
   f.ogn_ppm.value = ogn.ppm;
   f.display.checked = s.display;
+  f.airspaces.checked = s.airspaces;
   f.password.disabled = !reply.editable;
   document.getElementById("save").disabled = !reply.editable;
   message(reply.reason || "", false);
@@ -561,6 +576,7 @@ function formSettings() {
     adsb: { gain_tenth_db: number(f.adsb_gain), ppm: Number(f.adsb_ppm.value) },
     ogn: loaded.ogn && { enabled: f.ogn.checked, gain_tenth_db: number(f.ogn_gain), ppm: Number(f.ogn_ppm.value) },
     display: f.display.checked,
+    airspaces: f.airspaces.checked,
     position: { source: f.source.value, lat: number(f.lat), lon: number(f.lon), alt_m: alt === null ? null : fromForm.height(alt) },
     warning: {
       enabled: f.warn.checked, radius_km: fromForm.radius(Number(f.radius.value)),
@@ -677,6 +693,7 @@ function overviewSections(reply, total, onMap) {
 
 function show(reply) {
   metric = reply.units !== "nautical";
+  offerAirspaces(reply.airspaces);
   const warning = document.getElementById("warning");
   warning.textContent = reply.warning || "";
   warning.hidden = !reply.warning;

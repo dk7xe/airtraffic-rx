@@ -106,6 +106,9 @@ pub struct Settings {
     pub ogn: Option<Ogn>,
     /// TFT status display
     pub display: bool,
+    /// airspaces on the map
+    #[serde(default = "yes")]
+    pub airspaces: bool,
     pub position: Position,
     pub warning: Warning,
 }
@@ -123,6 +126,7 @@ impl Settings {
                 ppm: d.ppm,
             }),
             display: cfg.status.display,
+            airspaces: true,
             position: Position {
                 source: Source::Gps,
                 lat: cfg.web.station_lat,
@@ -224,6 +228,10 @@ impl Settings {
     fn needs_restart(&self, new: &Self) -> bool {
         self.adsb != new.adsb || self.ogn != new.ogn || self.display != new.display
     }
+}
+
+fn yes() -> bool {
+    true
 }
 
 #[derive(Debug, PartialEq)]

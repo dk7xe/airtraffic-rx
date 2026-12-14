@@ -197,7 +197,7 @@ The button **Settings** opens a page for:
 | Proximity warning | on/off, radius, height, ignored addresses |
 | Station position | GPS or a fixed position (latitude, longitude, altitude) |
 | Reception | gain and frequency correction (ppm) of both dongles, OGN/ADS-L on/off |
-| Display | units, TFT status display on/off |
+| Display | units, TFT status display on/off, airspaces on/off |
 
 Changes need a password and are only accepted over [HTTPS](#https). Set the password once
 on the Pi, in the project directory (at least 8 characters, the input is not shown):
@@ -226,8 +226,9 @@ information for the ground station, **not a collision warning system**.
 
 ### Airspaces
 
-The box **Airspaces** on the map shows or hides airspaces; a click on an area shows its
-name, class and limits. The data is not part of this project: put a file in
+The setting **Show airspaces** switches the airspaces on the map on or off for everybody.
+While it is on, the box **Airspaces** on the map hides them in the own browser; a click on an
+area shows its name, class and limits. The data is not part of this project: put a file in
 [OpenAir format](http://www.winpilot.com/UsersGuide/UserAirspace.asp) as `airspace.txt`
 next to `config.toml`. For Germany the DAeC publishes one free of charge:
 [Luftraumdaten](https://www.daec.de/fachbereiche/luftraum-flugsicherheit-betrieb/luftraumdaten/).

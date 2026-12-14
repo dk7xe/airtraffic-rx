@@ -458,12 +458,13 @@ fn data_json(s: &Status, settings: &Settings, warn: bool) -> String {
         &s.ogn_json
     };
     format!(
-        "{{\"station\":{station},\"online\":{},\"data\":{data},\"ogn\":{ogn},\"status\":{},\"warning\":{},\"proximity\":{},\"units\":{}}}",
+        "{{\"station\":{station},\"online\":{},\"data\":{data},\"ogn\":{ogn},\"status\":{},\"warning\":{},\"proximity\":{},\"units\":{},\"airspaces\":{}}}",
         s.adsb_online,
         status_json(s, Instant::now()),
         json!(warn.then_some(NO_CERTIFICATE)),
         json!(proximity),
-        json!(settings.units)
+        json!(settings.units),
+        settings.airspaces
     )
 }
 
