@@ -1,4 +1,6 @@
 mod net;
+#[cfg_attr(not(feature = "rtlsdr"), allow(dead_code))]
+mod web;
 
 use std::path::PathBuf;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
@@ -101,6 +103,12 @@ fn run(config: PathBuf) -> Result<()> {
     };
 
     let shared = Shared::default();
+    if cfg.web.port != 0 {
+        let fallback = cfg.web.station_lat.zip(cfg.web.station_lon);
+        web::spawn(cfg.web.port, shared.clone(), fallback)
+            .map_err(|e| anyhow!("Web-Port {} nicht verfügbar: {e}", cfg.web.port))?;
+        log::info!("Karte auf http://0.0.0.0:{}/", cfg.web.port);
+    }
     status::net::spawn(shared.clone());
     if cfg.status.gps {
         status::gps::spawn(shared.clone(), cfg.status.gps_device.clone());
@@ -128,7 +136,12 @@ fn run(config: PathBuf) -> Result<()> {
             }
             Err(e) => log::error!("ADS-B-Dongle: {e}"),
         }
-        shared.lock().unwrap().adsb_online = false;
+        {
+            let mut s = shared.lock().unwrap();
+            s.adsb_online = false;
+            s.aircraft_json.clear();
+            s.adsb_aircraft = 0;
+        }
         std::thread::sleep(std::time::Duration::from_secs(5));
     }
 }
@@ -204,7 +217,10 @@ fn process_stream(
             last_housekeeping = stream_now;
             tracks.expire(stream_now, TRACK_TIMEOUT_S);
             if let Some(shared) = shared {
-                shared.lock().unwrap().adsb_aircraft = tracks.len();
+                let list = json::aircraft_json(&tracks, unix_time(), stream_now, count);
+                let mut s = shared.lock().unwrap();
+                s.adsb_aircraft = tracks.len();
+                s.aircraft_json = list;
             }
             if let Some(dir) = &out.json_dir {
                 if let Err(e) = write_json(dir, &tracks, stream_now, count) {
@@ -217,17 +233,20 @@ fn process_stream(
     Ok(())
 }
 
+fn unix_time() -> f64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs_f64())
+        .unwrap_or(0.0)
+}
+
 fn write_json(
     dir: &std::path::Path,
     tracks: &TrackManager,
     stream_now: f64,
     total: u64,
 ) -> std::io::Result<()> {
-    let unix = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs_f64())
-        .unwrap_or(0.0);
-    let text = json::aircraft_json(tracks, unix, stream_now, total);
+    let text = json::aircraft_json(tracks, unix_time(), stream_now, total);
     let tmp = dir.join("aircraft.json.tmp");
     std::fs::write(&tmp, text)?;
     std::fs::rename(tmp, dir.join("aircraft.json"))

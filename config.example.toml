@@ -27,3 +27,9 @@ center_hz = 868300000
 sample_rate = 2000000
 gain_tenth_db = 340
 ppm = 0
+
+# Karte im Browser (Port 0 = aus)
+[web]
+port = 8080
+# station_lat = 48.0   # nur ohne GPS-Fix verwendet
+# station_lon = 11.0

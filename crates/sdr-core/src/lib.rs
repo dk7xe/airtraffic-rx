@@ -103,6 +103,26 @@ impl Default for StatusConfig {
     }
 }
 
+/// Webserver mit Karte. Port 0 = aus.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct WebConfig {
+    pub port: u16,
+    /// Stationsposition, solange das GPS keinen Fix hat
+    pub station_lat: Option<f64>,
+    pub station_lon: Option<f64>,
+}
+
+impl Default for WebConfig {
+    fn default() -> Self {
+        Self {
+            port: 8080,
+            station_lat: None,
+            station_lon: None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct Config {
     pub adsb: Option<DongleConfig>,
@@ -111,6 +131,8 @@ pub struct Config {
     pub output: OutputConfig,
     #[serde(default)]
     pub status: StatusConfig,
+    #[serde(default)]
+    pub web: WebConfig,
 }
 
 impl Config {

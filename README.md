@@ -55,6 +55,15 @@ das letzte Signal und den Netzwerkstatus. Das GPS (NMEA, z. B. u-blox 6) wird un
 `/dev/serial/by-id` gesucht. Für den Internet-Test wird alle 15 s eine TCP-Verbindung
 zu 1.1.1.1:443 aufgebaut. OGN und ADS-L sind noch nicht implementiert.
 
+## Karte im Browser
+
+`adsl-rx run` startet auf Port 8080 eine Karte: `http://airtraffic-rx.local:8080/`.
+Flugzeuge mit Position erscheinen als Symbole, die eigene Station als Antenne
+(GPS-Position, sonst `station_lat`/`station_lon` aus `[web]`).
+Der Browser lädt Leaflet (unpkg.com) und Kartenkacheln (openstreetmap.org) aus dem Internet.
+Der Server hat **keine Anmeldung**: jeder im lokalen Netz sieht auch die Stationsposition.
+Den Port nicht ins Internet weiterleiten.
+
 ## Live-Betrieb
 
 ```sh
