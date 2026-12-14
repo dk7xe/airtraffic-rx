@@ -13,6 +13,7 @@ rtlsdr = ["sdr-core/rtlsdr"]
 [dependencies]
 sdr-core = { path = "../sdr-core" }
 adsb = { path = "../adsb" }
+status = { path = "../status" }
 anyhow = { workspace = true }
 clap = { workspace = true }
 log = { workspace = true }

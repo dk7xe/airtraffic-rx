@@ -1,13 +1,14 @@
 mod net;
 
 use std::path::PathBuf;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use adsb::{beast, decode::decode, demod::Demodulator, json, sbs, track::TrackManager};
 use anyhow::{anyhow, Result};
 use clap::{Parser, Subcommand};
 use net::Broadcaster;
 use sdr_core::{read_full, Config, FileSource, IqSource};
+use status::{Beacon, Shared};
 
 #[derive(Parser)]
 #[command(name = "adsl-rx", about = "ADS-B / OGN / ADS-L Empfänger")]
@@ -52,7 +53,7 @@ fn main() -> Result<()> {
                 json_dir: None,
                 print: true,
             };
-            process_stream(&mut src, sample_rate, &out)
+            process_stream(&mut src, sample_rate, &out, None)
         }
         Cmd::Run { config } => run(config),
         Cmd::CheckConfig { path } => {
@@ -99,19 +100,47 @@ fn run(config: PathBuf) -> Result<()> {
         print: o.print,
     };
 
-    let mut src = RtlSdrSource::open(&adsb_cfg)?;
-    log::info!(
-        "ADS-B-Dongle '{}' geöffnet: {} Hz, {} S/s",
-        adsb_cfg.serial,
-        adsb_cfg.center_hz,
-        adsb_cfg.sample_rate
-    );
-    process_stream(&mut src, adsb_cfg.sample_rate, &out)
+    let shared = Shared::default();
+    status::net::spawn(shared.clone());
+    if cfg.status.gps {
+        status::gps::spawn(shared.clone(), cfg.status.gps_device.clone());
+    }
+    if cfg.status.display {
+        status::fb::spawn(shared.clone(), cfg.status.framebuffer.clone());
+    }
+
+    // Fällt der Dongle aus, läuft die Anzeige weiter und wir verbinden neu.
+    loop {
+        match RtlSdrSource::open(&adsb_cfg) {
+            Ok(mut src) => {
+                log::info!(
+                    "ADS-B-Dongle '{}' geöffnet: {} Hz, {} S/s",
+                    adsb_cfg.serial,
+                    adsb_cfg.center_hz,
+                    adsb_cfg.sample_rate
+                );
+                shared.lock().unwrap().adsb_online = true;
+                if let Err(e) =
+                    process_stream(&mut src, adsb_cfg.sample_rate, &out, Some(&shared))
+                {
+                    log::error!("ADS-B-Empfang abgebrochen: {e}");
+                }
+            }
+            Err(e) => log::error!("ADS-B-Dongle: {e}"),
+        }
+        shared.lock().unwrap().adsb_online = false;
+        std::thread::sleep(std::time::Duration::from_secs(5));
+    }
 }
 
 /// Liest IQ-Daten bis zum Ende (Datei) bzw. unbegrenzt (Dongle), dekodiert,
 /// führt Tracks und bedient die Ausgabekanäle.
-fn process_stream(src: &mut dyn IqSource, sample_rate: u32, out: &Outputs) -> Result<()> {
+fn process_stream(
+    src: &mut dyn IqSource,
+    sample_rate: u32,
+    out: &Outputs,
+    shared: Option<&Shared>,
+) -> Result<()> {
     const TRACK_TIMEOUT_S: f64 = 60.0;
 
     let sr = sample_rate as f64;
@@ -148,6 +177,23 @@ fn process_stream(src: &mut dyn IqSource, sample_rate: u32, out: &Outputs) -> Re
                     b.send(line.as_bytes());
                 }
             }
+            if let Some(shared) = shared {
+                let beacon = Beacon {
+                    protocol: "ADS-B",
+                    id: track.icao,
+                    callsign: track.callsign.clone(),
+                    alt_ft: track.altitude_ft,
+                    speed_kt: track.speed_kt,
+                    track_deg: track.track_deg,
+                    lat: track.lat,
+                    lon: track.lon,
+                    signal: f.signal,
+                    received: Instant::now(),
+                };
+                let mut s = shared.lock().unwrap();
+                s.adsb_messages += 1;
+                s.beacon = Some(beacon);
+            }
             if out.print {
                 println!("{:>12}  {msg}", f.sample_pos);
             }
@@ -157,6 +203,9 @@ fn process_stream(src: &mut dyn IqSource, sample_rate: u32, out: &Outputs) -> Re
         if stream_now - last_housekeeping >= 1.0 {
             last_housekeeping = stream_now;
             tracks.expire(stream_now, TRACK_TIMEOUT_S);
+            if let Some(shared) = shared {
+                shared.lock().unwrap().adsb_aircraft = tracks.len();
+            }
             if let Some(dir) = &out.json_dir {
                 if let Err(e) = write_json(dir, &tracks, stream_now, count) {
                     log::warn!("aircraft.json konnte nicht geschrieben werden: {e}");

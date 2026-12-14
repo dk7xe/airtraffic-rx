@@ -41,6 +41,20 @@ cargo test
 cargo build --release --features rtlsdr
 ```
 
+## TFT-Display und GPS
+
+Adafruit PiTFT 2.8" (320x240) aktivieren (kapazitive Variante: `pitft28-capacitive`):
+
+```sh
+echo 'dtoverlay=pitft28-resistive,rotate=90' | sudo tee -a /boot/firmware/config.txt
+sudo reboot
+```
+
+`adsl-rx run` zeigt darauf GPS (Fix, Satelliten, Position, Höhe), Empfangszähler,
+das letzte Signal und den Netzwerkstatus. Das GPS (NMEA, z. B. u-blox 6) wird unter
+`/dev/serial/by-id` gesucht. Für den Internet-Test wird alle 15 s eine TCP-Verbindung
+zu 1.1.1.1:443 aufgebaut. OGN und ADS-L sind noch nicht implementiert.
+
 ## Live-Betrieb
 
 ```sh

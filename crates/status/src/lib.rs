@@ -1,0 +1,42 @@
+//! Statusanzeige: gemeinsamer Zustand, GPS, Netzwerk und Ausgabe auf das TFT.
+
+pub mod fb;
+pub mod gps;
+pub mod net;
+pub mod screen;
+
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
+
+/// Daten des zuletzt empfangenen Signals.
+#[derive(Debug, Clone)]
+pub struct Beacon {
+    pub protocol: &'static str,
+    pub id: u32,
+    pub callsign: Option<String>,
+    pub alt_ft: Option<i32>,
+    pub speed_kt: Option<f64>,
+    pub track_deg: Option<f64>,
+    pub lat: Option<f64>,
+    pub lon: Option<f64>,
+    /// Signalstärke 0-255
+    pub signal: u8,
+    pub received: Instant,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Status {
+    pub gps: gps::GpsFix,
+    /// Dongle für 1090 MHz liefert Daten
+    pub adsb_online: bool,
+    pub adsb_messages: u64,
+    pub adsb_aircraft: usize,
+    /// `None`, solange der Empfang nicht implementiert ist
+    pub ogn_messages: Option<u64>,
+    pub adsl_messages: Option<u64>,
+    pub beacon: Option<Beacon>,
+    pub ip: Option<String>,
+    pub internet: Option<bool>,
+}
+
+pub type Shared = Arc<Mutex<Status>>;

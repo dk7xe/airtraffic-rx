@@ -80,12 +80,37 @@ impl Default for OutputConfig {
     }
 }
 
+/// TFT-Statusanzeige und GPS.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct StatusConfig {
+    pub display: bool,
+    /// z. B. "/dev/fb0"; ohne Angabe wird das TFT gesucht
+    pub framebuffer: Option<String>,
+    pub gps: bool,
+    /// z. B. "/dev/ttyACM0"; ohne Angabe wird das GPS gesucht
+    pub gps_device: Option<String>,
+}
+
+impl Default for StatusConfig {
+    fn default() -> Self {
+        Self {
+            display: true,
+            framebuffer: None,
+            gps: true,
+            gps_device: None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct Config {
     pub adsb: Option<DongleConfig>,
     pub ogn: Option<DongleConfig>,
     #[serde(default)]
     pub output: OutputConfig,
+    #[serde(default)]
+    pub status: StatusConfig,
 }
 
 impl Config {
