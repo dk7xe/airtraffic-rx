@@ -10,7 +10,7 @@ ppm = 0
 [output]
 beast_port = 30005       # Beast-Binär, für readsb/tar1090
 sbs_port = 30003         # SBS-1/BaseStation-Text
-# json_dir = "/run/adsl-rx" # aircraft.json; Verzeichnis muss existieren
+# json_dir = "/run/airtraffic-rx" # aircraft.json; Verzeichnis muss existieren
 print = false
 
 # TFT-Statusanzeige (PiTFT 2.8") und GPS

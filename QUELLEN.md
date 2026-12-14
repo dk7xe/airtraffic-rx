@@ -1,6 +1,6 @@
 # Software-Quellen und Lizenzen
 
-Stand: 2026-12-14. Der Quelltext von adsl-rx steht unter der BSD-3-Clause-Lizenz, siehe
+Stand: 2026-12-14. Der Quelltext von airtraffic-rx steht unter der BSD-3-Clause-Lizenz, siehe
 [LICENSE](LICENSE). Fremde Quelltexte sind nicht in diesem Repository enthalten.
 
 ## Systembibliotheken (auf dem Pi installiert, dynamisch gelinkt)

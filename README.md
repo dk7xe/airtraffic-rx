@@ -1,4 +1,4 @@
-# adsl-rx
+# airtraffic-rx
 
 ADS-B-, OGN- und ADS-L-Empfänger in Rust für Raspberry Pi 5 mit zwei RTL-SDR (E4000).
 
@@ -11,7 +11,7 @@ ADS-B-, OGN- und ADS-L-Empfänger in Rust für Raspberry Pi 5 mit zwei RTL-SDR (
 
 - `crates/sdr-core` – IQ-Quellen (Datei, RTL-SDR)  und Konfiguration
 - `crates/adsb` – Demodulator, CRC24, Nachrichtendekodierung
-- `crates/rx` – Binary `adsl-rx`
+- `crates/rx` – Binary `airtraffic-rx`
 
 ## Einrichtung des Pi
 
@@ -50,7 +50,7 @@ echo 'dtoverlay=pitft28-resistive,rotate=90' | sudo tee -a /boot/firmware/config
 sudo reboot
 ```
 
-`adsl-rx run` zeigt darauf GPS (Fix, Satelliten, Position, Höhe), Empfangszähler,
+`airtraffic-rx run` zeigt darauf GPS (Fix, Satelliten, Position, Höhe), Empfangszähler,
 das letzte Signal und den Netzwerkstatus. Die GPS-Daten kommen von `gpsd` (siehe unten). Für den Internet-Test wird alle 15 s eine TCP-Verbindung
 zu 1.1.1.1:443 aufgebaut. OGN und ADS-L empfängt der zweite Dongle.
 
@@ -76,7 +76,7 @@ hat keine Lizenzangabe. Sie wird zur Laufzeit aus deren `ldpc.cpp` gelesen:
 
 ```sh
 curl -o ldpc.cpp https://raw.githubusercontent.com/pjalocha/ogn-tracker/main/src/ldpc.cpp
-systemctl --user restart adsl-rx
+systemctl --user restart airtraffic-rx
 ```
 
 Ohne die Datei bleibt OGN abgeschaltet; ADS-L braucht sie nicht. FLARM wird nicht dekodiert.
@@ -85,7 +85,7 @@ ADS-L folgt der EASA-Spezifikation "ADS-L 4 SRD-860" Issue 2: Traffic-Payload au
 
 ## Karte im Browser
 
-`adsl-rx run` startet auf Port 8080 eine Karte: `http://airtraffic-rx.local:8080/`.
+`airtraffic-rx run` startet auf Port 8080 eine Karte: `http://airtraffic-rx.local:8080/`.
 Rechts neben der Karte stehen dieselben Statusangaben wie auf dem Display (auf schmalen
 Bildschirmen darunter).
 Flugzeuge mit Position erscheinen als Symbole, die eigene Station als Antenne
@@ -96,32 +96,32 @@ Den Port nicht ins Internet weiterleiten.
 
 ## Autostart
 
-Als systemd-Benutzerdienst, ohne `sudo` (Projekt liegt in `~/adsl-rx`, Release ist gebaut):
+Als systemd-Benutzerdienst, ohne `sudo` (Projekt liegt in `~/airtraffic-rx`, Release ist gebaut):
 
 ```sh
 mkdir -p ~/.config/systemd/user
-cp deploy/adsl-rx.service ~/.config/systemd/user/
+cp deploy/airtraffic-rx.service ~/.config/systemd/user/
 loginctl enable-linger        # startet den Dienst beim Booten, ohne Anmeldung
 systemctl --user daemon-reload
-systemctl --user enable --now adsl-rx
+systemctl --user enable --now airtraffic-rx
 ```
 
-Status: `systemctl --user status adsl-rx`, Protokoll: `journalctl --user -u adsl-rx -f`,
-nach einem neuen Build: `systemctl --user restart adsl-rx`.
+Status: `systemctl --user status airtraffic-rx`, Protokoll: `journalctl --user -u airtraffic-rx -f`,
+nach einem neuen Build: `systemctl --user restart airtraffic-rx`.
 
 ## Live-Betrieb
 
 ```sh
 cp config.example.toml config.toml   # Seriennummern anpassen
-sudo install -d -o "$USER" /run/adsl-rx   # für aircraft.json, nach jedem Neustart nötig
-RUST_LOG=info ./target/release/adsl-rx run --config config.toml
+sudo install -d -o "$USER" /run/airtraffic-rx   # für aircraft.json, nach jedem Neustart nötig
+RUST_LOG=info ./target/release/airtraffic-rx run --config config.toml
 ```
 
 ## Test mit Aufnahme
 
 ```sh
 rtl_sdr -f 1090000000 -s 2000000 -g 40 -n 20000000 adsb.iq
-./target/release/adsl-rx decode-file adsb.iq
+./target/release/airtraffic-rx decode-file adsb.iq
 ```
 
 ## Status
@@ -135,7 +135,7 @@ rtl_sdr -f 1090000000 -s 2000000 -g 40 -n 20000000 adsb.iq
 
 ## Quellen und Lizenzen
 
-adsl-rx steht unter der BSD-3-Clause-Lizenz ([LICENSE](LICENSE)). Verwendete Software und
+airtraffic-rx steht unter der BSD-3-Clause-Lizenz ([LICENSE](LICENSE)). Verwendete Software und
 Quellen: [QUELLEN.md](QUELLEN.md). Autor ist [dk7xe](https://github.com/dk7xe),
 Hauptmitwirkender Claude (Anthropic), siehe
 [AUTHORS.md](AUTHORS.md). Mit dem Feature `rtlsdr` gebaute Programme dürfen wegen

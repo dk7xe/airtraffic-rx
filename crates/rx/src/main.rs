@@ -15,7 +15,7 @@ use sdr_core::{read_full, Config, FileSource, IqSource};
 use status::{Beacon, Shared};
 
 #[derive(Parser)]
-#[command(name = "adsl-rx", about = "ADS-B / OGN / ADS-L Empfänger")]
+#[command(name = "airtraffic-rx", about = "ADS-B / OGN / ADS-L Empfänger")]
 struct Cli {
     #[command(subcommand)]
     cmd: Cmd,
