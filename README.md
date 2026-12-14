@@ -97,12 +97,29 @@ received.
 Map data in the screenshot: © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
 
 `airtraffic-rx run` serves a map on port 8080: `http://airtraffic-rx.local:8080/`.
+With a certificate it is served over HTTPS instead, see below.
 A column to the right of the map shows the same status information as the display (below
 the map on narrow screens). Aircraft with a position appear as symbols, your own station as
 an antenna (GPS position, otherwise `station_lat`/`station_lon` from `[web]`).
 The browser loads Leaflet (unpkg.com) and map tiles (openstreetmap.org) from the internet.
 The server has **no login**: everyone on the local network can also see the station
 position. Do not forward the port to the internet.
+
+### HTTPS
+
+Create a self-signed certificate in the project directory on the Pi and restart:
+
+```sh
+sh deploy/make-cert.sh
+systemctl --user restart airtraffic-rx
+```
+
+The map is then at `https://airtraffic-rx.local:8443/`, and port 8080 only redirects there.
+The browser warns on the first visit because nobody has vouched for the certificate;
+compare the SHA-256 fingerprint printed by the script before you accept it, or import
+`cert.pem` on your devices as trusted. Never share `key.pem`. If the address of the Pi
+changes, delete both files and run the script again. HTTPS encrypts the connection but
+does not add a login.
 
 ## Autostart
 

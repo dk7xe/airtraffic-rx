@@ -102,12 +102,7 @@ fn run(config: PathBuf) -> Result<()> {
     };
 
     let shared = Shared::default();
-    if cfg.web.port != 0 {
-        let fallback = cfg.web.station_lat.zip(cfg.web.station_lon);
-        web::spawn(cfg.web.port, shared.clone(), fallback)
-            .map_err(|e| anyhow!("Web-Port {} nicht verfügbar: {e}", cfg.web.port))?;
-        log::info!("Karte auf http://0.0.0.0:{}/", cfg.web.port);
-    }
+    start_web(&cfg.web, &shared)?;
     status::net::spawn(shared.clone());
     if cfg.status.gps {
         status::gps::spawn(shared.clone(), cfg.status.gpsd.clone());
@@ -147,6 +142,35 @@ fn run(config: PathBuf) -> Result<()> {
         }
         std::thread::sleep(std::time::Duration::from_secs(5));
     }
+}
+
+/// HTTPS, sobald Zertifikat und Schlüssel vorhanden sind, sonst HTTP.
+#[cfg(feature = "rtlsdr")]
+fn start_web(cfg: &sdr_core::WebConfig, shared: &Shared) -> Result<()> {
+    let fallback = cfg.station_lat.zip(cfg.station_lon);
+    let start = |port: u16, mode: web::Mode| {
+        web::spawn(port, mode, shared.clone(), fallback)
+            .map_err(|e| anyhow!("Web-Port {port} nicht verfügbar: {e}"))
+    };
+    let has = |file: &str| std::path::Path::new(file).exists();
+    let tls = if cfg.https_port != 0 && (has(&cfg.tls_cert) || has(&cfg.tls_key)) {
+        web::load_tls(&cfg.tls_cert, &cfg.tls_key)
+            .map_err(|e| log::error!("HTTPS deaktiviert, die Karte läuft per HTTP: {e}"))
+            .ok()
+    } else {
+        None
+    };
+    if let Some(tls) = tls {
+        start(cfg.https_port, web::Mode::Https(tls))?;
+        log::info!("Karte auf https://0.0.0.0:{}/", cfg.https_port);
+        if cfg.port != 0 {
+            start(cfg.port, web::Mode::Redirect(cfg.https_port))?;
+        }
+    } else if cfg.port != 0 {
+        start(cfg.port, web::Mode::Http)?;
+        log::info!("Karte auf http://0.0.0.0:{}/", cfg.port);
+    }
+    Ok(())
 }
 
 /// Liest IQ-Daten bis zum Ende (Datei) bzw. unbegrenzt (Dongle), dekodiert,

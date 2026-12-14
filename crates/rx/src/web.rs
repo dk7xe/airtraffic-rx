@@ -1,22 +1,55 @@
-//! Kleiner HTTP-Server: Kartenseite (`/`) und Live-Daten (`/data.json`).
+//! Kleiner Webserver: Kartenseite (`/`) und Live-Daten (`/data.json`), per HTTP
+//! oder HTTPS.
 
+use rustls::pki_types::{pem::PemObject, CertificateDer, PrivateKeyDer};
+use rustls::{ServerConfig, ServerConnection, StreamOwned};
 use serde_json::json;
 use status::{Shared, Status};
 use std::io::{self, Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
 const INDEX: &str = include_str!("web/index.html");
 
+/// Was ein Port ausliefert.
+#[derive(Clone)]
+pub enum Mode {
+    Http,
+    Https(Arc<ServerConfig>),
+    /// HTTP, das nur auf den HTTPS-Port verweist
+    Redirect(u16),
+}
+
+/// Liest Zertifikat und Schlüssel (PEM).
+pub fn load_tls(cert: &str, key: &str) -> Result<Arc<ServerConfig>, String> {
+    let certs = CertificateDer::pem_file_iter(cert)
+        .and_then(|i| i.collect::<Result<Vec<_>, _>>())
+        .map_err(|e| format!("{cert}: {e}"))?;
+    let key = PrivateKeyDer::from_pem_file(key).map_err(|e| format!("{key}: {e}"))?;
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let config = ServerConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .and_then(|b| b.with_no_client_auth().with_single_cert(certs, key))
+        .map_err(|e| e.to_string())?;
+    Ok(Arc::new(config))
+}
+
 /// Startet den Server. `fallback` ist die Stationsposition ohne GPS-Fix.
-pub fn spawn(port: u16, shared: Shared, fallback: Option<(f64, f64)>) -> io::Result<()> {
+pub fn spawn(
+    port: u16,
+    mode: Mode,
+    shared: Shared,
+    fallback: Option<(f64, f64)>,
+) -> io::Result<()> {
     let listener = TcpListener::bind(("0.0.0.0", port))?;
     thread::spawn(move || {
         for stream in listener.incoming().flatten() {
             let shared = shared.clone();
+            let mode = mode.clone();
             thread::spawn(move || {
-                if let Err(e) = handle(stream, &shared, fallback) {
+                if let Err(e) = serve(stream, &mode, &shared, fallback) {
                     log::debug!("HTTP: {e}");
                 }
             });
@@ -25,10 +58,52 @@ pub fn spawn(port: u16, shared: Shared, fallback: Option<(f64, f64)>) -> io::Res
     Ok(())
 }
 
-fn handle(mut stream: TcpStream, shared: &Shared, fallback: Option<(f64, f64)>) -> io::Result<()> {
+fn serve(
+    mut stream: TcpStream,
+    mode: &Mode,
+    shared: &Shared,
+    fallback: Option<(f64, f64)>,
+) -> io::Result<()> {
     stream.set_read_timeout(Some(Duration::from_secs(3)))?;
     stream.set_write_timeout(Some(Duration::from_secs(3)))?;
+    match mode {
+        Mode::Http => handle(&mut stream, None, shared, fallback),
+        Mode::Redirect(port) => handle(&mut stream, Some(*port), shared, fallback),
+        Mode::Https(config) => {
+            let conn = ServerConnection::new(config.clone()).map_err(io::Error::other)?;
+            let mut tls = StreamOwned::new(conn, stream);
+            handle(&mut tls, None, shared, fallback)?;
+            tls.conn.send_close_notify();
+            tls.flush()
+        }
+    }
+}
 
+/// Ziel der Weiterleitung aus dem `Host`-Feld der Anfrage; `None`, wenn es fehlt
+/// oder unerwartete Zeichen enthält.
+fn https_location(request: &str, path: &str, port: u16) -> Option<String> {
+    let host = request.lines().skip(1).find_map(|line| {
+        let (name, value) = line.split_once(':')?;
+        name.eq_ignore_ascii_case("host").then(|| value.trim())
+    })?;
+    // Portangabe abschneiden; bei IPv6 steht die Adresse in eckigen Klammern.
+    let host = match host.rfind(':') {
+        Some(i) if !host[i..].contains(']') => &host[..i],
+        _ => host,
+    };
+    let valid = !host.is_empty()
+        && host
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || ".-:[]".contains(c));
+    (valid && path.starts_with('/')).then(|| format!("https://{host}:{port}{path}"))
+}
+
+fn handle<S: Read + Write>(
+    stream: &mut S,
+    redirect: Option<u16>,
+    shared: &Shared,
+    fallback: Option<(f64, f64)>,
+) -> io::Result<()> {
     // Nur der Anfragekopf wird gelesen (höchstens 8 KiB).
     let mut request = Vec::new();
     let mut chunk = [0u8; 1024];
@@ -42,6 +117,17 @@ fn handle(mut stream: TcpStream, shared: &Shared, fallback: Option<(f64, f64)>) 
     let text = String::from_utf8_lossy(&request);
     let mut parts = text.split_whitespace();
     let (method, path) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
+
+    if let Some(port) = redirect {
+        let head = match https_location(&text, path, port) {
+            Some(url) => format!("308 Permanent Redirect\r\nLocation: {url}"),
+            None => "400 Bad Request".into(),
+        };
+        return write!(
+            stream,
+            "HTTP/1.1 {head}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        );
+    }
 
     let (code, mime, body) = if method != "GET" {
         ("405 Method Not Allowed", "text/plain", String::new())
@@ -148,6 +234,16 @@ fn data_json(s: &Status, fallback: Option<(f64, f64)>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn redirects_to_https_on_the_same_host() {
+        let to = |host: &str| https_location(&format!("GET / HTTP/1.1\r\nHost: {host}\r\n\r\n"), "/x", 8443);
+        assert_eq!(to("pi.local:8080").as_deref(), Some("https://pi.local:8443/x"));
+        assert_eq!(to("192.168.1.5").as_deref(), Some("https://192.168.1.5:8443/x"));
+        assert_eq!(to("[fe80::1]:8080").as_deref(), Some("https://[fe80::1]:8443/x"));
+        assert_eq!(to("evil.example/path"), None);
+        assert_eq!(https_location("GET / HTTP/1.1\r\n\r\n", "/", 8443), None);
+    }
 
     #[test]
     fn data_without_position() {

@@ -107,10 +107,17 @@ impl Default for StatusConfig {
 }
 
 /// Webserver mit Karte. Port 0 = aus.
+///
+/// Sind Zertifikat und Schlüssel vorhanden, läuft die Karte per HTTPS auf
+/// `https_port`, und `port` leitet nur dorthin weiter.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default)]
 pub struct WebConfig {
     pub port: u16,
+    pub https_port: u16,
+    /// PEM-Dateien, siehe `deploy/make-cert.sh`
+    pub tls_cert: String,
+    pub tls_key: String,
     /// Stationsposition, solange das GPS keinen Fix hat
     pub station_lat: Option<f64>,
     pub station_lon: Option<f64>,
@@ -120,6 +127,9 @@ impl Default for WebConfig {
     fn default() -> Self {
         Self {
             port: 8080,
+            https_port: 8443,
+            tls_cert: "cert.pem".into(),
+            tls_key: "key.pem".into(),
             station_lat: None,
             station_lon: None,
         }

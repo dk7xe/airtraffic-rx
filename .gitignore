@@ -3,3 +3,4 @@
 *.bin
 /config.toml
 /ldpc.cpp
+*.pem
