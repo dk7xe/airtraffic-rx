@@ -37,6 +37,9 @@ pub fn format(msg: &Message, t: &Track) -> Option<String> {
             }
             f[14] = format!("{lat:.5}");
             f[15] = format!("{lon:.5}");
+            // Alert, Emergency, SPI, OnGround: manche Programme (z. B. QGroundControl)
+            // verwerfen die Zeile, wenn diese Felder leer sind. Es ist eine Luftposition.
+            f[18..22].fill("0".into());
             Some(join(f))
         }
         Kind::Velocity { .. } => {
@@ -60,6 +63,31 @@ mod tests {
     use crate::decode::decode;
     use crate::from_hex;
     use crate::track::TrackManager;
+
+    /// So liest QGroundControl eine Positionsmeldung: alle vier Umwandlungen müssen gelingen.
+    #[test]
+    fn position_line_has_all_fields_clients_need() {
+        let mut tm = TrackManager::new();
+        let mut line = None;
+        // Bekanntes Paar (The 1090MHz Riddle): 52.2572 N, 3.9194 O, 38000 ft
+        for (i, hex) in ["8D40621D58C386435CC412692AD6", "8D40621D58C382D690C8AC2863A7"]
+            .iter()
+            .enumerate()
+        {
+            let mut fr = [0u8; 14];
+            fr.copy_from_slice(&from_hex(hex));
+            let msg = decode(&fr).unwrap();
+            let t = tm.update(&msg, i as f64);
+            line = format(&msg, t);
+        }
+        let line = line.expect("Positionszeile");
+        let f: Vec<&str> = line.trim_end().split(',').collect();
+        assert_eq!((f.len(), f[1], f[4]), (22, "3", "40621D"));
+        assert_eq!(f[11].parse::<i32>(), Ok(38000));
+        assert!((f[14].parse::<f64>().unwrap() - 52.2572).abs() < 1e-3);
+        assert!((f[15].parse::<f64>().unwrap() - 3.9194).abs() < 1e-3);
+        assert_eq!(&f[18..22], ["0", "0", "0", "0"]);
+    }
 
     #[test]
     fn ident_line() {
