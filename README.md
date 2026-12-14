@@ -16,18 +16,73 @@ dongles (E4000).
 - `crates/status` – TFT status display, GPS client, network status
 - `crates/rx` – the `airtraffic-rx` binary and web server
 
-## Setting up the Pi
+## Prerequisites
 
-Write the SD card with the Raspberry Pi Imager: **Raspberry Pi OS Lite (64-bit)**, with SSH
-enabled. Recommended: the 27 W power supply (5 V / 5 A) and the Active Cooler.
+### Hardware
+
+| Part | Needed for | Remark |
+|---|---|---|
+| Raspberry Pi 5 | everything | tested with a Pi 5 Model B |
+| microSD card, 16 GB or more | operating system and build | |
+| Power supply 27 W (5 V / 5 A) | stable operation | weaker supplies cause undervoltage with the dongles |
+| Active Cooler | stable operation | recommended |
+| RTL-SDR dongle with antenna for 1090 MHz | ADS-B | tested with Nooelec, E4000 tuner |
+| second RTL-SDR dongle with antenna for 868 MHz | OGN and ADS-L | optional: without it remove `[ogn]` from the configuration |
+| USB GPS receiver | position and time | optional, tested with u-blox 6; else set `station_lat`/`station_lon` |
+| Adafruit PiTFT 2.8" (320x240) | status display | optional: without it set `display = false` |
+
+A network connection (LAN or WLAN) is needed, with internet access for the installation
+and for the map tiles in the browser.
+
+### Software
+
+| Software | Needed for |
+|---|---|
+| Raspberry Pi OS Lite (64-bit), based on Debian 13 "trixie" | operating system |
+| Rust, current stable release with Cargo (tested with 1.100) | building |
+| `build-essential` | C compiler and linker for some of the Rust dependencies |
+| `librtlsdr-dev` | access to the dongles (feature `rtlsdr`) |
+| `rtl-sdr` | `rtl_eeprom`, `rtl_test`, `rtl_sdr` and the permissions for the dongles |
+| `git`, `curl` | downloading the source code, Rust and the OGN table |
+| `openssl` | creating the certificate for HTTPS |
+| `gpsd`, `gpsd-clients`, `chrony` | GPS and time, only with a GPS receiver |
+
+## Installation
+
+Write the SD card with the Raspberry Pi Imager: **Raspberry Pi OS Lite (64-bit)**. In the
+settings of the Imager set a user, enable SSH, configure the network and, if you like, use
+`airtraffic-rx` as host name. Then log in with SSH and install the packages:
 
 ```sh
 sudo apt update && sudo apt full-upgrade -y
-sudo apt install -y build-essential rtl-sdr librtlsdr-dev
+sudo apt install -y build-essential git curl openssl rtl-sdr librtlsdr-dev
+```
+
+Install Rust with [rustup](https://rustup.rs), for your user and without `sudo` (accept the
+default installation):
+
+```sh
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+. "$HOME/.cargo/env"
+cargo --version
+```
+
+Stop the DVB-T driver of the kernel from claiming the dongles, and restart:
+
+```sh
 echo 'blacklist dvb_usb_rtl28xxu' | sudo tee /etc/modprobe.d/blacklist-rtl.conf
 sudo reboot
 ```
+
+Download the source code into your home directory:
+
+```sh
+git clone https://github.com/dk7xe/airtraffic-rx.git ~/airtraffic-rx
+cd ~/airtraffic-rx
+```
+
+All following commands are run in this directory. Later updates: `git pull`, build again
+and restart the service.
 
 Set the serial numbers once. Plug in only **one** dongle at a time and replug it
 afterwards:
@@ -42,7 +97,10 @@ rtl_eeprom -d 0 -s OGN00001   # dongle for 868 MHz
 ```sh
 cargo test
 cargo build --release --features rtlsdr
+cp config.example.toml config.toml   # then adjust it, e.g. the serial numbers
 ```
+
+The first build takes a few minutes.
 
 ## TFT display and GPS
 
@@ -180,10 +238,12 @@ after a new build: `systemctl --user restart airtraffic-rx`.
 ## Running by hand
 
 ```sh
-cp config.example.toml config.toml   # adjust the serial numbers
-sudo install -d -o "$USER" /run/airtraffic-rx   # for aircraft.json, needed after each reboot
 RUST_LOG=info ./target/release/airtraffic-rx run --config config.toml
 ```
+
+Stop the service first if it is running. If you set `json_dir` for `aircraft.json`, the
+directory must exist; below `/run` it has to be created again after each reboot, e.g. with
+`sudo install -d -o "$USER" /run/airtraffic-rx`.
 
 ## Testing with a recording
 
