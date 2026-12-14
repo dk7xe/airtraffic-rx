@@ -1,0 +1,5 @@
+# /etc/default/gpsd
+DEVICES="/dev/serial/by-id/usb-u-blox_AG_-_www.u-blox.com_u-blox_6_-_GPS_Receiver-if00"
+# -n: GPS auch ohne verbundene Clients lesen (nötig für chrony)
+GPSD_OPTIONS="-n"
+USBAUTO="false"

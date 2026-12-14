@@ -1,19 +1,19 @@
-//! NMEA-Auswertung eines seriellen/USB-GPS-Empfängers (z. B. u-blox 6).
+//! GPS-Daten von `gpsd` (JSON-Protokoll, standardmäßig 127.0.0.1:2947).
 
 use crate::Shared;
-use std::fs::File;
-use std::io::{BufRead, BufReader};
-use std::process::Command;
+use serde_json::Value;
+use std::io::{self, BufRead, BufReader, Write};
+use std::net::TcpStream;
 use std::thread;
 use std::time::Duration;
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct GpsFix {
-    /// Gerät geöffnet
+    /// gpsd liefert Daten vom Empfänger
     pub connected: bool,
-    /// GGA-Qualität: 0 = kein Fix, 1 = GPS, 2 = DGPS
+    /// 0 = kein Fix, 1 = Fix
     pub quality: u8,
-    /// GSA-Modus: 2 = 2D, 3 = 3D
+    /// gpsd-Modus: 2 = 2D, 3 = 3D
     pub mode: u8,
     pub satellites_used: u32,
     pub satellites_view: u32,
@@ -22,90 +22,61 @@ pub struct GpsFix {
     pub alt_m: Option<f64>,
 }
 
-fn checksum_ok(line: &str) -> Option<&str> {
-    let body = line.trim().strip_prefix('$')?;
-    let (data, sum) = body.split_once('*')?;
-    let expected = u8::from_str_radix(sum, 16).ok()?;
-    (data.bytes().fold(0, |a, b| a ^ b) == expected).then_some(data)
-}
-
-/// Wandelt `ddmm.mmmm` + Himmelsrichtung in Dezimalgrad um.
-fn degrees(value: &str, hemisphere: &str) -> Option<f64> {
-    let v: f64 = value.parse().ok()?;
-    let deg = (v / 100.0).floor();
-    let result = deg + (v - deg * 100.0) / 60.0;
-    Some(if hemisphere == "S" || hemisphere == "W" {
-        -result
-    } else {
-        result
-    })
-}
-
-/// Übernimmt einen NMEA-Satz (GGA, GSA, GSV) in `fix`. Andere Sätze werden ignoriert.
-pub fn parse_sentence(line: &str, fix: &mut GpsFix) {
-    let Some(data) = checksum_ok(line) else { return };
-    let f: Vec<&str> = data.split(',').collect();
-    let kind = f[0].get(2..).unwrap_or("");
-    match kind {
-        "GGA" if f.len() > 9 => {
-            fix.quality = f[6].parse().unwrap_or(0);
-            fix.satellites_used = f[7].parse().unwrap_or(0);
+/// Übernimmt eine JSON-Zeile von gpsd (`TPV` und `SKY`); anderes wird ignoriert.
+pub fn parse_report(line: &str, fix: &mut GpsFix) {
+    let Ok(v) = serde_json::from_str::<Value>(line) else {
+        return;
+    };
+    match v["class"].as_str() {
+        Some("TPV") => {
+            fix.connected = true;
+            fix.mode = v["mode"].as_u64().unwrap_or(0) as u8;
+            fix.quality = u8::from(fix.mode >= 2);
             if fix.quality > 0 {
-                fix.lat = degrees(f[2], f[3]);
-                fix.lon = degrees(f[4], f[5]);
-                fix.alt_m = f[9].parse().ok();
+                fix.lat = v["lat"].as_f64();
+                fix.lon = v["lon"].as_f64();
+                // Höhe über Meeresspiegel; ältere gpsd-Versionen kennen nur `alt`.
+                fix.alt_m = v["altMSL"].as_f64().or_else(|| v["alt"].as_f64());
             } else {
                 fix.lat = None;
                 fix.lon = None;
                 fix.alt_m = None;
             }
         }
-        "GSA" if f.len() > 2 => fix.mode = f[2].parse().unwrap_or(1),
-        "GSV" if f.len() > 3 && f[0] == "GPGSV" => {
-            fix.satellites_view = f[3].parse().unwrap_or(0);
+        Some("SKY") => {
+            // Manche SKY-Meldungen enthalten nur DOP-Werte: dann Zähler behalten.
+            if let Some(sats) = v["satellites"].as_array() {
+                fix.connected = true;
+                fix.satellites_view = sats.len() as u32;
+                fix.satellites_used =
+                    sats.iter().filter(|s| s["used"] == true).count() as u32;
+            }
         }
         _ => {}
     }
 }
 
-/// Sucht den GPS-Empfänger unter `/dev/serial/by-id`, sonst `/dev/ttyACM0`.
-fn find_device() -> String {
-    if let Ok(entries) = std::fs::read_dir("/dev/serial/by-id") {
-        for e in entries.flatten() {
-            let name = e.file_name().to_string_lossy().to_lowercase();
-            if name.contains("gps") || name.contains("u-blox") {
-                return e.path().to_string_lossy().into_owned();
-            }
+fn session(address: &str, shared: &Shared) -> io::Result<()> {
+    let mut stream = TcpStream::connect(address)?;
+    // Kommt 10 s lang nichts, gilt der Empfänger als getrennt.
+    stream.set_read_timeout(Some(Duration::from_secs(10)))?;
+    stream.write_all(b"?WATCH={\"enable\":true,\"json\":true};\n")?;
+    let mut reader = BufReader::new(stream);
+    let mut line = String::new();
+    loop {
+        line.clear();
+        if reader.read_line(&mut line)? == 0 {
+            return Ok(());
         }
+        parse_report(&line, &mut shared.lock().unwrap().gps);
     }
-    "/dev/ttyACM0".into()
 }
 
-/// Liest das GPS in einem eigenen Thread; bei Fehlern wird neu verbunden.
-pub fn spawn(shared: Shared, device: Option<String>) {
+/// Liest gpsd in einem eigenen Thread; bei Fehlern wird neu verbunden.
+pub fn spawn(shared: Shared, address: String) {
     thread::spawn(move || loop {
-        let dev = device.clone().unwrap_or_else(find_device);
-        // Raw-Modus ohne Echo, sonst schickt das Terminal die Daten zurück ans GPS.
-        let _ = Command::new("stty")
-            .args(["-F", &dev, "9600", "raw", "-echo"])
-            .status();
-        match File::open(&dev) {
-            Ok(file) => {
-                shared.lock().unwrap().gps.connected = true;
-                let mut reader = BufReader::new(file);
-                let mut line = Vec::new();
-                loop {
-                    line.clear();
-                    match reader.read_until(b'\n', &mut line) {
-                        Ok(0) | Err(_) => break,
-                        Ok(_) => {
-                            let text = String::from_utf8_lossy(&line);
-                            parse_sentence(&text, &mut shared.lock().unwrap().gps);
-                        }
-                    }
-                }
-            }
-            Err(e) => log::debug!("GPS {dev}: {e}"),
+        if let Err(e) = session(&address, &shared) {
+            log::debug!("gpsd {address}: {e}");
         }
         shared.lock().unwrap().gps = GpsFix::default();
         thread::sleep(Duration::from_secs(5));
@@ -117,26 +88,36 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parses_gga() {
+    fn parses_position() {
         let mut fix = GpsFix::default();
-        parse_sentence(
-            "$GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*47\r\n",
+        parse_report(
+            r#"{"class":"TPV","mode":3,"lat":48.1173,"lon":11.5167,"altMSL":545.4}"#,
             &mut fix,
         );
+        assert!(fix.connected);
         assert_eq!(fix.quality, 1);
-        assert_eq!(fix.satellites_used, 8);
-        assert!((fix.lat.unwrap() - 48.1173).abs() < 1e-4);
-        assert!((fix.lon.unwrap() - 11.5167).abs() < 1e-4);
+        assert_eq!(fix.lat, Some(48.1173));
         assert_eq!(fix.alt_m, Some(545.4));
     }
 
     #[test]
-    fn ignores_bad_checksum() {
+    fn counts_satellites_and_keeps_them_on_dop_only_report() {
         let mut fix = GpsFix::default();
-        parse_sentence(
-            "$GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*00",
+        parse_report(
+            r#"{"class":"SKY","satellites":[{"PRN":1,"used":true},{"PRN":2,"used":false}]}"#,
             &mut fix,
         );
-        assert_eq!(fix, GpsFix::default());
+        parse_report(r#"{"class":"SKY","hdop":1.2}"#, &mut fix);
+        assert_eq!((fix.satellites_used, fix.satellites_view), (1, 2));
+    }
+
+    #[test]
+    fn no_fix_clears_position() {
+        let mut fix = GpsFix {
+            lat: Some(1.0),
+            ..GpsFix::default()
+        };
+        parse_report(r#"{"class":"TPV","mode":1}"#, &mut fix);
+        assert_eq!((fix.quality, fix.lat), (0, None));
     }
 }

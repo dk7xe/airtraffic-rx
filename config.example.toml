@@ -18,7 +18,7 @@ print = false
 display = true
 gps = true
 # framebuffer = "/dev/fb0"
-# gps_device = "/dev/ttyACM0"
+# gpsd = "127.0.0.1:2947"
 
 # Dongle 2: OGN + ADS-L bei 868.3 MHz (868.2 / 868.4 MHz im Band)
 [ogn]

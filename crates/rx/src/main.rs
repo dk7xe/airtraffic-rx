@@ -111,7 +111,7 @@ fn run(config: PathBuf) -> Result<()> {
     }
     status::net::spawn(shared.clone());
     if cfg.status.gps {
-        status::gps::spawn(shared.clone(), cfg.status.gps_device.clone());
+        status::gps::spawn(shared.clone(), cfg.status.gpsd.clone());
     }
     if cfg.status.display {
         status::fb::spawn(shared.clone(), cfg.status.framebuffer.clone());

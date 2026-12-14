@@ -88,8 +88,8 @@ pub struct StatusConfig {
     /// z. B. "/dev/fb0"; ohne Angabe wird das TFT gesucht
     pub framebuffer: Option<String>,
     pub gps: bool,
-    /// z. B. "/dev/ttyACM0"; ohne Angabe wird das GPS gesucht
-    pub gps_device: Option<String>,
+    /// Adresse von gpsd
+    pub gpsd: String,
 }
 
 impl Default for StatusConfig {
@@ -98,7 +98,7 @@ impl Default for StatusConfig {
             display: true,
             framebuffer: None,
             gps: true,
-            gps_device: None,
+            gpsd: "127.0.0.1:2947".into(),
         }
     }
 }
