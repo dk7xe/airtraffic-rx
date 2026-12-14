@@ -136,6 +136,7 @@ rtl_sdr -f 1090000000 -s 2000000 -g 40 -n 20000000 adsb.iq
 ## Quellen und Lizenzen
 
 adsl-rx steht unter der BSD-3-Clause-Lizenz ([LICENSE](LICENSE)). Verwendete Software und
-Quellen: [QUELLEN.md](QUELLEN.md). Hauptmitwirkender ist Claude (Anthropic), siehe
+Quellen: [QUELLEN.md](QUELLEN.md). Autor ist [dk7xe](https://github.com/dk7xe),
+Hauptmitwirkender Claude (Anthropic), siehe
 [AUTHORS.md](AUTHORS.md). Mit dem Feature `rtlsdr` gebaute Programme dürfen wegen
 librtlsdr nur unter Einhaltung der GPL weitergegeben werden.
