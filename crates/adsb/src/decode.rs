@@ -1,12 +1,17 @@
 //! Dekodierung von Extended-Squitter-Nachrichten (DF17/DF18):
 //! Kennung, Luftposition (Höhe + CPR-Rohwerte) und Geschwindigkeit.
 
+use crate::category;
 use std::fmt;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Kind {
     /// Type Code 1-4: Kennung/Callsign
-    Identification { callsign: String },
+    Identification {
+        callsign: String,
+        /// Fahrzeugkategorie wie "A3"; `None` = keine Angabe
+        category: Option<String>,
+    },
     /// Type Code 9-18 (Baro-Höhe) bzw. 20-22 (GNSS): Höhe und CPR-Rohwerte.
     /// Die Position selbst entsteht erst aus einem even/odd-Paar (siehe `cpr`).
     AirbornePosition {
@@ -63,6 +68,7 @@ fn decode_ident(frame: &[u8; 14]) -> Kind {
         .collect();
     Kind::Identification {
         callsign: callsign.trim_end_matches([' ', '#']).to_string(),
+        category: category::code(frame[4] >> 3, frame[4] & 0x07),
     }
 }
 
@@ -128,7 +134,9 @@ impl fmt::Display for Message {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "DF{} ICAO {:06X} ", self.df, self.icao)?;
         match &self.kind {
-            Kind::Identification { callsign } => write!(f, "ident {callsign}"),
+            Kind::Identification { callsign, category } => {
+                write!(f, "ident {callsign} {}", category.as_deref().unwrap_or(""))
+            }
             Kind::AirbornePosition {
                 altitude_ft, odd, ..
             } => {
@@ -173,9 +181,17 @@ mod tests {
         assert_eq!(
             msg.kind,
             Kind::Identification {
-                callsign: "KLM1023".into()
+                callsign: "KLM1023".into(),
+                category: None
             }
         );
+    }
+
+    #[test]
+    fn decodes_category() {
+        // TC 4 (Satz A), Feld 7 = Hubschrauber; `decode` prueft keine CRC.
+        let msg = dec("8D4840D6272CC371C32CE0576098");
+        assert!(matches!(msg.kind, Kind::Identification { category: Some(c), .. } if c == "A7"));
     }
 
     #[test]

@@ -24,7 +24,7 @@ fn join(f: Vec<String>) -> String {
 /// Datum/Zeit-Felder bleiben leer.
 pub fn format(msg: &Message, t: &Track) -> Option<String> {
     match &msg.kind {
-        Kind::Identification { callsign } => {
+        Kind::Identification { callsign, .. } => {
             let mut f = base(1, t);
             f[10] = callsign.clone();
             Some(join(f))

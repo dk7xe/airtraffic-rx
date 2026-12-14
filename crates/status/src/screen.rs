@@ -112,18 +112,26 @@ pub fn lines(s: &Status, now: Instant) -> Vec<Row> {
     out.push((Normal, format!("OGN   {}", count(s.ogn_messages))));
     out.push((Normal, format!("ADS-L {}", count(s.adsl_messages))));
 
-    out.push((Header, "LETZTES SIGNAL".into()));
+    // Alter und Pegel stehen in der Überschrift, damit die Zeile darunter Platz für den Typ hat.
+    let header = match &s.beacon {
+        Some(b) => format!(
+            "LETZTES SIGNAL  (vor {} s, Pegel {})",
+            now.saturating_duration_since(b.received).as_secs(),
+            b.signal
+        ),
+        None => "LETZTES SIGNAL".into(),
+    };
+    out.push((Header, header));
     match &s.beacon {
         Some(b) => {
             out.push((
                 Good,
                 format!(
-                    "{} {:06X} {:<8} vor {} s  Pegel {}",
+                    "{} {:06X} {:<8} {}",
                     b.protocol,
                     b.id,
                     b.callsign.as_deref().unwrap_or(""),
-                    now.saturating_duration_since(b.received).as_secs(),
-                    b.signal
+                    b.kind.unwrap_or("Typ unbekannt")
                 ),
             ));
             out.push((
@@ -219,6 +227,7 @@ mod tests {
                 protocol: "ADS-B",
                 id: 0x4840D6,
                 callsign: Some("KLM1023".into()),
+                kind: Some("Großraumflugzeug"),
                 alt_ft: Some(38000),
                 speed_kt: Some(450.0),
                 track_deg: Some(182.0),

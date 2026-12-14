@@ -1,6 +1,7 @@
 //! ADS-B (Mode S 1090ES): Demodulation, CRC und Nachrichtendekodierung.
 
 pub mod beast;
+pub mod category;
 pub mod cpr;
 pub mod crc;
 pub mod decode;

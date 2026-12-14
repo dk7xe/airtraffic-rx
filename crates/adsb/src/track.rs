@@ -15,6 +15,8 @@ struct Cpr {
 pub struct Track {
     pub icao: u32,
     pub callsign: Option<String>,
+    /// Fahrzeugkategorie wie "A3"
+    pub category: Option<String>,
     pub altitude_ft: Option<i32>,
     pub lat: Option<f64>,
     pub lon: Option<f64>,
@@ -33,6 +35,7 @@ impl Track {
         Self {
             icao,
             callsign: None,
+            category: None,
             altitude_ft: None,
             lat: None,
             lon: None,
@@ -70,7 +73,12 @@ impl TrackManager {
         t.last_seen = now;
 
         match &msg.kind {
-            Kind::Identification { callsign } => t.callsign = Some(callsign.clone()),
+            Kind::Identification { callsign, category } => {
+                t.callsign = Some(callsign.clone());
+                if category.is_some() {
+                    t.category = category.clone();
+                }
+            }
             Kind::AirbornePosition {
                 altitude_ft,
                 odd,

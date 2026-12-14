@@ -5,7 +5,7 @@ mod web;
 use std::path::PathBuf;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-use adsb::{beast, decode::decode, demod::Demodulator, json, sbs, track::TrackManager};
+use adsb::{beast, category, decode::decode, demod::Demodulator, json, sbs, track::TrackManager};
 use anyhow::{anyhow, Result};
 use clap::{Parser, Subcommand};
 use net::Broadcaster;
@@ -195,6 +195,7 @@ fn process_stream(
                     protocol: "ADS-B",
                     id: track.icao,
                     callsign: track.callsign.clone(),
+                    kind: track.category.as_deref().and_then(category::label),
                     alt_ft: track.altitude_ft,
                     speed_kt: track.speed_kt,
                     track_deg: track.track_deg,

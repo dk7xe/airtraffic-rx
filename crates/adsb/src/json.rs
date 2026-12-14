@@ -21,6 +21,9 @@ pub fn aircraft_json(tm: &TrackManager, unix_now: f64, stream_now: f64, total_me
             // Callsigns bestehen nur aus A-Z, 0-9 und Leerzeichen: kein Escaping nötig.
             let _ = write!(s, ",\"flight\":\"{c:<8}\"");
         }
+        if let Some(c) = &t.category {
+            let _ = write!(s, ",\"category\":\"{c}\"");
+        }
         if let Some(a) = t.altitude_ft {
             let _ = write!(s, ",\"alt_baro\":{a}");
         }

@@ -14,6 +14,8 @@ pub struct Beacon {
     pub protocol: &'static str,
     pub id: u32,
     pub callsign: Option<String>,
+    /// Art des Luftfahrzeugs (Klartext)
+    pub kind: Option<&'static str>,
     pub alt_ft: Option<i32>,
     pub speed_kt: Option<f64>,
     pub track_deg: Option<f64>,
