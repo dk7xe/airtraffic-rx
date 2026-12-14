@@ -64,6 +64,21 @@ Der Browser lädt Leaflet (unpkg.com) und Kartenkacheln (openstreetmap.org) aus 
 Der Server hat **keine Anmeldung**: jeder im lokalen Netz sieht auch die Stationsposition.
 Den Port nicht ins Internet weiterleiten.
 
+## Autostart
+
+Als systemd-Benutzerdienst, ohne `sudo` (Projekt liegt in `~/adsl-rx`, Release ist gebaut):
+
+```sh
+mkdir -p ~/.config/systemd/user
+cp deploy/adsl-rx.service ~/.config/systemd/user/
+loginctl enable-linger        # startet den Dienst beim Booten, ohne Anmeldung
+systemctl --user daemon-reload
+systemctl --user enable --now adsl-rx
+```
+
+Status: `systemctl --user status adsl-rx`, Protokoll: `journalctl --user -u adsl-rx -f`,
+nach einem neuen Build: `systemctl --user restart adsl-rx`.
+
 ## Live-Betrieb
 
 ```sh
