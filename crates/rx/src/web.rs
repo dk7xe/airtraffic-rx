@@ -168,7 +168,7 @@ mod tests {
                 protocol: "OGN",
                 id: 0xABC,
                 callsign: None,
-                kind: Some("Segelflugzeug"),
+                kind: Some("Glider"),
                 alt_ft: Some(3000),
                 speed_kt: None,
                 track_deg: None,

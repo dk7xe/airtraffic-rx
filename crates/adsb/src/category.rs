@@ -12,25 +12,25 @@ pub fn code(type_code: u8, ca: u8) -> Option<String> {
     (ca != 0).then(|| format!("{set}{ca}"))
 }
 
-/// Deutsche Kurzbezeichnung; `None` für reservierte Codes.
+/// Englische Kurzbezeichnung; `None` für reservierte Codes.
 pub fn label(code: &str) -> Option<&'static str> {
     Some(match code {
-        "A1" => "Kleinflugzeug",
-        "A2" => "Regional/Business",
+        "A1" => "Light aircraft",
+        "A2" => "Regional/business",
         "A3" => "Airliner",
         "A4" => "Airliner (B757)",
-        "A5" => "Großraumflugzeug",
-        "A6" => "Hochleistung",
-        "A7" => "Hubschrauber",
-        "B1" => "Segelflugzeug",
-        "B2" => "Ballon/Luftschiff",
-        "B3" => "Fallschirm",
-        "B4" => "Ultraleicht",
-        "B6" => "Drohne",
-        "B7" => "Raumfahrzeug",
-        "C1" => "Rettungsfahrzeug",
-        "C2" => "Servicefahrzeug",
-        "C3" | "C4" | "C5" => "Hindernis",
+        "A5" => "Heavy jet",
+        "A6" => "High performance",
+        "A7" => "Helicopter",
+        "B1" => "Glider",
+        "B2" => "Balloon/airship",
+        "B3" => "Parachutist",
+        "B4" => "Ultralight",
+        "B6" => "Drone",
+        "B7" => "Spacecraft",
+        "C1" => "Emergency vehicle",
+        "C2" => "Service vehicle",
+        "C3" | "C4" | "C5" => "Obstacle",
         _ => return None,
     })
 }
@@ -44,7 +44,7 @@ mod tests {
         assert_eq!(code(4, 7).as_deref(), Some("A7"));
         assert_eq!(code(3, 1).as_deref(), Some("B1"));
         assert_eq!(code(4, 0), None);
-        assert_eq!(label("A7"), Some("Hubschrauber"));
+        assert_eq!(label("A7"), Some("Helicopter"));
         assert_eq!(label("B5"), None);
     }
 }

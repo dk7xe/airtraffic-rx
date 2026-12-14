@@ -81,15 +81,15 @@ pub fn lines(s: &Status, now: Instant) -> Vec<Row> {
 
     out.push((Header, "GPS".into()));
     let (style, fix) = match (g.connected, g.quality) {
-        (false, _) => (Bad, "kein Empfänger"),
-        (true, 0) => (Bad, "kein Fix"),
-        _ if g.mode == 2 => (Good, "2D-Fix"),
-        _ => (Good, "3D-Fix"),
+        (false, _) => (Bad, "no receiver"),
+        (true, 0) => (Bad, "no fix"),
+        _ if g.mode == 2 => (Good, "2D fix"),
+        _ => (Good, "3D fix"),
     };
     out.push((
         style,
         format!(
-            "{fix}   Sat: {} genutzt / {} sichtbar",
+            "{fix}   Sat: {} used / {} visible",
             g.satellites_used, g.satellites_view
         ),
     ));
@@ -97,29 +97,29 @@ pub fn lines(s: &Status, now: Instant) -> Vec<Row> {
         (Some(la), Some(lo)) => out.push((Normal, format!("Pos {la:.5}  {lo:.5}"))),
         _ => out.push((Normal, "Pos -".into())),
     }
-    out.push((Normal, format!("Höhe {}", opt(g.alt_m, |a| format!("{a:.0} m")))));
+    out.push((Normal, format!("Alt {}", opt(g.alt_m, |a| format!("{a:.0} m")))));
 
     out.push((Header, "AIRTRAFFIC".into()));
     if s.adsb_online {
         out.push((
             Normal,
-            format!("ADS-B {:>8} Msg  {} Flugzeuge", s.adsb_messages, s.adsb_aircraft),
+            format!("ADS-B {:>8} msg  {} aircraft", s.adsb_messages, s.adsb_aircraft),
         ));
     } else {
-        out.push((Bad, format!("ADS-B {:>8} Msg  kein Dongle", s.adsb_messages)));
+        out.push((Bad, format!("ADS-B {:>8} msg  no dongle", s.adsb_messages)));
     }
-    let count = |v: Option<u64>| opt(v, |n| format!("{n:>8} Msg")).replace('-', "noch nicht aktiv");
+    let count = |v: Option<u64>| opt(v, |n| format!("{n:>8} msg")).replace('-', "not active");
     out.push((Normal, format!("OGN   {}", count(s.ogn_messages))));
     out.push((Normal, format!("ADS-L {}", count(s.adsl_messages))));
 
     // Alter und Pegel stehen in der Überschrift, damit die Zeile darunter Platz für den Typ hat.
     let header = match &s.beacon {
         Some(b) => format!(
-            "LETZTES SIGNAL  (vor {} s, Pegel {})",
+            "LAST SIGNAL  ({} s ago, level {})",
             now.saturating_duration_since(b.received).as_secs(),
             b.signal
         ),
-        None => "LETZTES SIGNAL".into(),
+        None => "LAST SIGNAL".into(),
     };
     out.push((Header, header));
     match &s.beacon {
@@ -131,13 +131,13 @@ pub fn lines(s: &Status, now: Instant) -> Vec<Row> {
                     b.protocol,
                     b.id,
                     b.callsign.as_deref().unwrap_or(""),
-                    b.kind.unwrap_or("Typ unbekannt")
+                    b.kind.unwrap_or("Unknown type")
                 ),
             ));
             out.push((
                 Normal,
                 format!(
-                    "Alt {}  GS {}  Kurs {}",
+                    "Alt {}  GS {}  Trk {}",
                     opt(b.alt_ft, |v| format!("{v} ft")),
                     opt(b.speed_kt, |v| format!("{v:.0} kt")),
                     opt(b.track_deg, |v| format!("{v:.0}°")),
@@ -157,7 +157,7 @@ pub fn lines(s: &Status, now: Instant) -> Vec<Row> {
                 },
             ));
         }
-        None => out.push((Normal, "noch nichts empfangen".into())),
+        None => out.push((Normal, "nothing received yet".into())),
     }
     // Netzwerk steht immer am unteren Rand.
     while out.len() < 12 {
@@ -167,7 +167,7 @@ pub fn lines(s: &Status, now: Instant) -> Vec<Row> {
     let mut rows: Vec<Row> = out.into_iter().map(|span| vec![span]).collect();
     let link = |up: bool| if up { Up } else { Down };
     rows.push(vec![
-        (Header, "NETZWERK - ".into()),
+        (Header, "NETWORK - ".into()),
         (link(s.lan_up), "LAN".into()),
         (Header, " - ".into()),
         (link(s.wlan_up), "WLAN".into()),
@@ -177,9 +177,9 @@ pub fn lines(s: &Status, now: Instant) -> Vec<Row> {
     out.push((Normal, format!("IPv4 {}", s.ipv4.as_deref().unwrap_or("-"))));
     out.push((Normal, format!("IPv6 {}", s.ipv6.as_deref().unwrap_or("-"))));
     out.push(match s.internet {
-        Some(true) => (Good, "Internet: verbunden".into()),
-        Some(false) => (Bad, "Internet: nicht erreichbar".into()),
-        None => (Normal, "Internet: wird geprüft".into()),
+        Some(true) => (Good, "Internet: connected".into()),
+        Some(false) => (Bad, "Internet: unreachable".into()),
+        None => (Normal, "Internet: checking".into()),
     });
     rows.extend(out.into_iter().map(|span| vec![span]));
     rows
@@ -227,7 +227,7 @@ mod tests {
                 protocol: "ADS-B",
                 id: 0x4840D6,
                 callsign: Some("KLM1023".into()),
-                kind: Some("Großraumflugzeug"),
+                kind: Some("Emergency vehicle"),
                 alt_ft: Some(38000),
                 speed_kt: Some(450.0),
                 track_deg: Some(182.0),
@@ -255,7 +255,7 @@ mod tests {
             ..Status::default()
         };
         let rows = lines(&s, Instant::now());
-        let header = rows.iter().find(|r| r[0].1.starts_with("NETZWERK")).unwrap();
+        let header = rows.iter().find(|r| r[0].1.starts_with("NETWORK")).unwrap();
         assert_eq!(header[1], (Style::Up, "LAN".to_string()));
         assert_eq!(header[3], (Style::Down, "WLAN".to_string()));
     }

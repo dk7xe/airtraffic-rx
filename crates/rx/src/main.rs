@@ -15,7 +15,7 @@ use sdr_core::{read_full, Config, FileSource, IqSource};
 use status::{Beacon, Shared};
 
 #[derive(Parser)]
-#[command(name = "airtraffic-rx", about = "ADS-B / OGN / ADS-L Empfänger")]
+#[command(name = "airtraffic-rx", about = "ADS-B / OGN / ADS-L receiver")]
 struct Cli {
     #[command(subcommand)]
     cmd: Cmd,
@@ -23,15 +23,15 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
-    /// ADS-B aus einer mit `rtl_sdr -f 1090000000 -s 2000000` aufgezeichneten Datei dekodieren
+    /// Decode ADS-B from a file recorded with `rtl_sdr -f 1090000000 -s 2000000`
     DecodeFile {
         path: PathBuf,
         #[arg(long, default_value_t = 2_000_000)]
         sample_rate: u32,
     },
-    /// Konfigurationsdatei prüfen
+    /// Check a configuration file
     CheckConfig { path: PathBuf },
-    /// Live-Empfang vom ADS-B-Dongle (Build mit `--features rtlsdr`)
+    /// Live reception from the dongles (build with `--features rtlsdr`)
     Run {
         #[arg(short, long, default_value = "config.toml")]
         config: PathBuf,

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="de">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -33,13 +33,13 @@
 </head>
 <body>
 <div id="map"></div>
-<aside id="panel">Lade ...</aside>
+<aside id="panel">Loading ...</aside>
 <script>
 "use strict";
 const map = L.map("map").setView([51, 10], 6);
 L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
   maxZoom: 18,
-  attribution: "&copy; OpenStreetMap-Mitwirkende"
+  attribution: "&copy; OpenStreetMap contributors"
 }).addTo(map);
 
 const antennaIcon = L.divIcon({
@@ -51,15 +51,15 @@ const antennaIcon = L.divIcon({
 
 // Kategorie (emitter category) -> Bezeichnung, Symbol, Größe
 const KINDS = {
-  A1: ["Kleinflugzeug", "light", 26], A2: ["Regional/Business", "jet", 24],
+  A1: ["Light aircraft", "light", 26], A2: ["Regional/business", "jet", 24],
   A3: ["Airliner", "jet", 30], A4: ["Airliner (B757)", "jet", 32],
-  A5: ["Großraumflugzeug", "jet", 38], A6: ["Hochleistung", "fighter", 28],
-  A7: ["Hubschrauber", "heli", 30], B1: ["Segelflugzeug", "glider", 32],
-  B2: ["Ballon/Luftschiff", "balloon", 28], B3: ["Fallschirm", "balloon", 24],
-  B4: ["Ultraleicht", "light", 24], B6: ["Drohne", "drone", 26],
-  B7: ["Raumfahrzeug", "fighter", 28], C1: ["Rettungsfahrzeug", "ground", 18],
-  C2: ["Servicefahrzeug", "ground", 18], C3: ["Hindernis", "ground", 18],
-  C4: ["Hindernis", "ground", 18], C5: ["Hindernis", "ground", 18]
+  A5: ["Heavy jet", "jet", 38], A6: ["High performance", "fighter", 28],
+  A7: ["Helicopter", "heli", 30], B1: ["Glider", "glider", 32],
+  B2: ["Balloon/airship", "balloon", 28], B3: ["Parachutist", "balloon", 24],
+  B4: ["Ultralight", "light", 24], B6: ["Drone", "drone", 26],
+  B7: ["Spacecraft", "fighter", 28], C1: ["Emergency vehicle", "ground", 18],
+  C2: ["Service vehicle", "ground", 18], C3: ["Obstacle", "ground", 18],
+  C4: ["Obstacle", "ground", 18], C5: ["Obstacle", "ground", 18]
 };
 
 // Alle Symbole zeigen nach oben (Norden) und werden um den Kurs gedreht.
@@ -103,14 +103,14 @@ function name(a) { return (a.flight || "").trim() || address(a); }
 
 function describe(a) {
   const out = [name(a), (a.source ? a.source + " " : "ICAO ") + address(a),
-               "Typ " + (KINDS[a.category] ? KINDS[a.category][0] : "unbekannt")];
-  if (a.alt_baro !== undefined) out.push("Höhe " + a.alt_baro + " ft");
-  if (a.gs !== undefined) out.push("Geschw. " + Math.round(a.gs) + " kt");
-  if (a.track !== undefined) out.push("Kurs " + Math.round(a.track) + "°");
+               "Type " + (KINDS[a.category] ? KINDS[a.category][0] : "unknown")];
+  if (a.alt_baro !== undefined) out.push("Altitude " + a.alt_baro + " ft");
+  if (a.gs !== undefined) out.push("Speed " + Math.round(a.gs) + " kt");
+  if (a.track !== undefined) out.push("Track " + Math.round(a.track) + "°");
   if (station && a.lat !== undefined) {
-    out.push("Entfernung " + (map.distance([station.lat, station.lon], [a.lat, a.lon]) / 1000).toFixed(1) + " km");
+    out.push("Distance " + (map.distance([station.lat, station.lon], [a.lat, a.lon]) / 1000).toFixed(1) + " km");
   }
-  out.push("vor " + Math.round(a.seen) + " s");
+  out.push(Math.round(a.seen) + " s ago");
   return out;
 }
 
@@ -140,47 +140,47 @@ function panel(reply, total, onMap) {
   const g = s.gps;
   const out = [heading([["GPS"]])];
 
-  const fix = !g.connected ? "kein Empfänger" : !g.quality ? "kein Fix" : g.mode === 2 ? "2D-Fix" : "3D-Fix";
+  const fix = !g.connected ? "no receiver" : !g.quality ? "no fix" : g.mode === 2 ? "2D fix" : "3D fix";
   out.push(row(fix, g.connected && g.quality ? "good" : "bad"));
-  out.push(row("Satelliten: " + g.used + " genutzt / " + g.view + " sichtbar"));
+  out.push(row("Satellites: " + g.used + " used / " + g.view + " visible"));
   out.push(row("Position: " + (g.lat === null || g.lon === null ? "-" : g.lat.toFixed(5) + "  " + g.lon.toFixed(5))));
-  out.push(row("Höhe: " + opt(g.alt_m, v => Math.round(v) + " m")));
-  if (!reply.station) out.push(row("Stationsposition unbekannt", "bad"));
+  out.push(row("Altitude: " + opt(g.alt_m, v => Math.round(v) + " m")));
+  if (!reply.station) out.push(row("Station position unknown", "bad"));
 
   out.push(heading([["AIRTRAFFIC"]]));
-  out.push(row("ADS-B: " + s.adsb.messages + " Msg, " +
-               (s.adsb.online ? s.adsb.aircraft + " Flugzeuge" : "kein Dongle"),
+  out.push(row("ADS-B: " + s.adsb.messages + " msg, " +
+               (s.adsb.online ? s.adsb.aircraft + " aircraft" : "no dongle"),
                s.adsb.online ? "" : "bad"));
-  out.push(row("OGN: " + opt(s.ogn_messages, v => v + " Msg").replace(/^-$/, "nicht aktiv")));
-  out.push(row("ADS-L: " + opt(s.adsl_messages, v => v + " Msg").replace(/^-$/, "nicht aktiv")));
-  out.push(row("Auf der Karte: " + onMap + " von " + total + " Flugzeugen"));
+  out.push(row("OGN: " + opt(s.ogn_messages, v => v + " msg").replace(/^-$/, "not active")));
+  out.push(row("ADS-L: " + opt(s.adsl_messages, v => v + " msg").replace(/^-$/, "not active")));
+  out.push(row("On the map: " + onMap + " of " + total + " aircraft"));
 
-  out.push(heading([["LETZTES SIGNAL"]]));
+  out.push(heading([["LAST SIGNAL"]]));
   const b = s.beacon;
   if (!b) {
-    out.push(row("noch nichts empfangen"));
+    out.push(row("nothing received yet"));
   } else {
     out.push(row([b.protocol, b.id, b.callsign].filter(Boolean).join(" "), "good"));
-    out.push(row(b.kind || "Typ unbekannt", "good"));
-    out.push(row("vor " + b.age_s + " s, Pegel " + b.signal));
-    out.push(row("Höhe: " + opt(b.alt_ft, v => v + " ft")));
-    out.push(row("Geschw.: " + opt(b.speed_kt, v => Math.round(v) + " kt")));
-    out.push(row("Kurs: " + opt(b.track_deg, v => Math.round(v) + "°")));
+    out.push(row(b.kind || "Unknown type", "good"));
+    out.push(row(b.age_s + " s ago, level " + b.signal));
+    out.push(row("Altitude: " + opt(b.alt_ft, v => v + " ft")));
+    out.push(row("Speed: " + opt(b.speed_kt, v => Math.round(v) + " kt")));
+    out.push(row("Track: " + opt(b.track_deg, v => Math.round(v) + "°")));
     const known = b.lat !== null && b.lon !== null;
     out.push(row("Position: " + (known ? b.lat.toFixed(4) + "  " + b.lon.toFixed(4) : "-")));
     if (known && g.lat !== null && g.lon !== null) {
-      out.push(row("Entfernung: " + (map.distance([g.lat, g.lon], [b.lat, b.lon]) / 1000).toFixed(1) + " km"));
+      out.push(row("Distance: " + (map.distance([g.lat, g.lon], [b.lat, b.lon]) / 1000).toFixed(1) + " km"));
     }
   }
 
   const n = s.net;
   const link = up => (up ? "up" : "down");
-  out.push(heading([["NETZWERK - "], ["LAN", link(n.lan)], [" - "], ["WLAN", link(n.wlan)]]));
+  out.push(heading([["NETWORK - "], ["LAN", link(n.lan)], [" - "], ["WLAN", link(n.wlan)]]));
   out.push(row("Host: " + (n.host || "-")));
   out.push(row("IPv4: " + (n.ipv4 || "-")));
   out.push(row("IPv6: " + (n.ipv6 || "-")));
-  out.push(n.internet === null ? row("Internet: wird geprüft")
-           : row(n.internet ? "Internet: verbunden" : "Internet: nicht erreichbar", n.internet ? "good" : "bad"));
+  out.push(n.internet === null ? row("Internet: checking")
+           : row(n.internet ? "Internet: connected" : "Internet: unreachable", n.internet ? "good" : "bad"));
 
   const element = document.getElementById("panel");
   element.classList.remove("stale");
@@ -197,8 +197,8 @@ function show(reply) {
     station.setLatLng(pos);
     station.lat = reply.station.lat;
     station.lon = reply.station.lon;
-    station.bindPopup(textBox(["Empfangsstation",
-      reply.station.source === "gps" ? "Position vom GPS" : "Position aus der Konfiguration"]));
+    station.bindPopup(textBox(["Receiving station",
+      reply.station.source === "gps" ? "Position from GPS" : "Position from configuration"]));
   }
 
   const list = (reply.data ? reply.data.aircraft : []).concat(reply.ogn || []);
@@ -232,7 +232,7 @@ async function poll() {
   } catch (e) {
     const element = document.getElementById("panel");
     element.classList.add("stale");
-    if (!element.querySelector(".lost")) element.prepend(row("Keine Verbindung zum Empfänger", "bad lost"));
+    if (!element.querySelector(".lost")) element.prepend(row("No connection to the receiver", "bad lost"));
   }
   setTimeout(poll, 1000);
 }
