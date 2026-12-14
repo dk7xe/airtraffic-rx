@@ -27,6 +27,20 @@ fn local_ip(v6: bool) -> Option<String> {
     })
 }
 
+/// Link-lokale IPv6-Adresse (fe80::) als Ersatz, wenn es keine globale gibt.
+fn link_local_ipv6() -> Option<String> {
+    let table = std::fs::read_to_string("/proc/net/if_inet6").ok()?;
+    table.lines().find_map(|line| {
+        // Felder: Adresse, Index, Präfixlänge, Scope (20 = link), Flags, Name
+        let f: Vec<&str> = line.split_whitespace().collect();
+        if f.len() < 6 || f[3] != "20" {
+            return None;
+        }
+        let addr = u128::from_str_radix(f[0], 16).ok()?;
+        Some(std::net::Ipv6Addr::from(addr).to_string())
+    })
+}
+
 fn hostname() -> Option<String> {
     let name = std::fs::read_to_string("/proc/sys/kernel/hostname").ok()?;
     Some(name.trim().to_string())
@@ -42,7 +56,7 @@ pub fn spawn(shared: Shared) {
     thread::spawn(move || loop {
         let host = hostname();
         let ipv4 = local_ip(false);
-        let ipv6 = local_ip(true);
+        let ipv6 = local_ip(true).or_else(link_local_ipv6);
         let internet = internet_reachable();
         {
             let mut s = shared.lock().unwrap();
