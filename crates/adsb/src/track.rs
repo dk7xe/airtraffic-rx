@@ -24,6 +24,10 @@ pub struct Track {
     pub track_deg: Option<f64>,
     pub vrate_fpm: Option<i32>,
     pub messages: u64,
+    /// Squawk, eine Oktalziffer je Stelle (Anzeige mit `{:04o}`)
+    pub squawk: Option<u16>,
+    /// Zuletzt gehörter, noch nicht bestätigter Squawk einer Radar-Antwort
+    squawk_heard: Option<u16>,
     /// Pulsstärke der letzten Nachricht (siehe `demod::RawFrame::signal`)
     pub signal: u8,
     /// Zeit (Sekunden Stream-Zeit) der letzten Nachricht
@@ -45,6 +49,8 @@ impl Track {
             track_deg: None,
             vrate_fpm: None,
             messages: 0,
+            squawk: None,
+            squawk_heard: None,
             signal: 0,
             last_seen: now,
             even: None,
@@ -125,6 +131,7 @@ impl TrackManager {
                     t.vrate_fpm = *vrate_fpm;
                 }
             }
+            Kind::Squawk { squawk } => t.squawk = Some(*squawk),
             Kind::Other { .. } => {}
         }
         t
@@ -132,6 +139,20 @@ impl TrackManager {
 
     pub fn get(&self, icao: u32) -> Option<&Track> {
         self.tracks.get(&icao)
+    }
+
+    /// Squawk aus einer Radar-Antwort. Weil diese keine prüfbare CRC hat, gilt er erst,
+    /// wenn er zweimal nacheinander gleich ankommt. `true`, wenn er sich dadurch ändert.
+    pub fn hear_squawk(&mut self, icao: u32, squawk: u16) -> bool {
+        let Some(t) = self.tracks.get_mut(&icao) else {
+            return false;
+        };
+        let confirmed = t.squawk_heard.replace(squawk) == Some(squawk);
+        let changed = confirmed && t.squawk != Some(squawk);
+        if confirmed {
+            t.squawk = Some(squawk);
+        }
+        changed
     }
 
     pub fn set_signal(&mut self, icao: u32, signal: u8) {
@@ -178,6 +199,18 @@ mod tests {
         assert_eq!(t.altitude_ft, Some(38000));
         assert!(t.lat.is_some() && t.lon.is_some());
         assert!((t.lat.unwrap() - 52.2657).abs() < 0.02);
+    }
+
+    #[test]
+    fn accepts_squawk_only_when_repeated() {
+        let mut tm = TrackManager::new();
+        tm.update(&msg("8D4840D6202CC371C32CE0576098"), 0.0);
+        assert!(!tm.hear_squawk(0x4840D6, 0o7000));
+        assert!(!tm.hear_squawk(0x4840D6, 0o1234));
+        assert!(tm.hear_squawk(0x4840D6, 0o1234));
+        assert_eq!(tm.get(0x4840D6).unwrap().squawk, Some(0o1234));
+        assert!(!tm.hear_squawk(0x4840D6, 0o1234));
+        assert!(!tm.hear_squawk(0x000001, 0o1234));
     }
 
     #[test]

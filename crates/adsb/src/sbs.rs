@@ -53,8 +53,17 @@ pub fn format(msg: &Message, t: &Track) -> Option<String> {
             }
             Some(join(f))
         }
+        Kind::Squawk { .. } => squawk_line(t),
         Kind::Other { .. } => None,
     }
+}
+
+/// MSG,6: Squawk eines Flugzeugs.
+pub fn squawk_line(t: &Track) -> Option<String> {
+    let mut f = base(6, t);
+    f[17] = format!("{:04o}", t.squawk?);
+    f[18..22].fill("0".into());
+    Some(join(f))
 }
 
 #[cfg(test)]

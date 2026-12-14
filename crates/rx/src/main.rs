@@ -211,6 +211,7 @@ fn process_stream(
         }
         bytes_total += (n & !1) as u64;
         frames.clear();
+        demod.known = tracks.iter().map(|t| t.icao).collect();
         demod.process(&buf[..n & !1], &mut frames);
 
         for f in &frames {
@@ -251,6 +252,16 @@ fn process_stream(
             }
             if out.print {
                 println!("{:>12}  {msg}", f.sample_pos);
+            }
+        }
+
+        // Nach den Frames: auch gerade erst bekannt gewordene Flugzeuge zählen.
+        for identity in demod.identities.drain(..) {
+            if tracks.hear_squawk(identity.icao, identity.squawk) {
+                let line = tracks.get(identity.icao).and_then(sbs::squawk_line);
+                if let (Some(b), Some(line)) = (&out.sbs, line) {
+                    b.send(line.as_bytes());
+                }
             }
         }
 

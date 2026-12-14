@@ -109,20 +109,25 @@ position. Do not forward the port to the internet.
 
 ### Aircraft list
 
-The button **Aircraft list** shows everything that is currently received as tables, similar to
+The button **Aircraft list** replaces the map with tables of everything that is currently received, similar to
 dump1090, including aircraft without a position. There is one table per protocol, because
 they carry different information:
 
 | Table | Besides address, type, altitude, speed, track, vertical rate, position, distance |
 |---|---|
-| ADS-B | callsign |
+| ADS-B | callsign, squawk |
 | OGN | address type, standard pressure altitude, turn rate, GPS fix and DOP, relay count |
 | ADS-L | address type, flight state, emergency status, accuracy of position and speed, integrity (NIC, SIL, SDA) |
 
 Each table also shows the signal level (dBFS), the number of messages and the age of the
 last one. A dash means that the value was not sent. Note that OGN altitude is the GPS
-altitude, while ADS-L altitude is measured above the WGS-84 ellipsoid. The ADS-B squawk
-code is not decoded yet.
+altitude, while ADS-L altitude is measured above the WGS-84 ellipsoid.
+
+The squawk comes from the ADS-B status message or from replies to radar interrogations
+(Mode S DF5 and DF21). Such replies cannot be checked on their own, so they are only used for
+aircraft that are already known from ADS-B, and a code must be received twice in a row. It
+is therefore often shown a while after the aircraft has appeared, or not at all if no radar
+is interrogating it.
 
 ### HTTPS
 

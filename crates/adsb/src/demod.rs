@@ -1,8 +1,11 @@
 //! PPM-Demodulator für 1090 MHz bei 2 MS/s (2 Samples pro Bit).
 //!
-//! Eingabe: 8-Bit-IQ (interleaved). Ausgabe: CRC-gültige DF17/DF18-Frames.
+//! Eingabe: 8-Bit-IQ (interleaved). Ausgabe: CRC-gültige DF17/DF18-Frames und die
+//! Squawks aus Radar-Antworten (DF5/DF21) bereits bekannter Flugzeuge.
 
 use crate::crc::crc24;
+use crate::decode::squawk;
+use std::collections::HashSet;
 
 const PREAMBLE: usize = 16; // 8 µs
 const BITS: usize = 112;
@@ -21,7 +24,19 @@ pub struct RawFrame {
     pub signal: u8,
 }
 
+/// Squawk aus einer Identity-Antwort. Diese tragen keine prüfbare CRC: die Adresse
+/// steckt in der Prüfsumme, gültig ist eine Antwort daher nur für bekannte Adressen.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Identity {
+    pub icao: u32,
+    pub squawk: u16,
+}
+
 pub struct Demodulator {
+    /// Adressen, für die Identity-Antworten angenommen werden
+    pub known: HashSet<u32>,
+    /// Gefundene Identity-Antworten; der Aufrufer leert die Liste
+    pub identities: Vec<Identity>,
     lut: Vec<u16>,
     mags: Vec<u16>,
     consumed: u64,
@@ -44,6 +59,8 @@ impl Demodulator {
             }
         }
         Self {
+            known: HashSet::new(),
+            identities: Vec::new(),
             lut,
             mags: Vec::new(),
             consumed: 0,
@@ -67,6 +84,9 @@ impl Demodulator {
                     signal,
                 });
                 i += WINDOW;
+            } else if let Some((identity, length)) = try_identity(&self.mags[i..i + WINDOW], &self.known) {
+                self.identities.push(identity);
+                i += length;
             } else {
                 i += 1;
             }
@@ -76,10 +96,46 @@ impl Demodulator {
     }
 }
 
+fn has_preamble(w: &[u16]) -> bool {
+    let high_min = HIGH.iter().map(|&k| w[k]).min().unwrap_or(0);
+    let low_max = LOW.iter().map(|&k| w[k]).max().unwrap_or(0);
+    high_min > low_max
+}
+
+fn bit(w: &[u16], k: usize) -> bool {
+    w[PREAMBLE + 2 * k] > w[PREAMBLE + 2 * k + 1]
+}
+
+/// DF5 (56 Bit) oder DF21 (112 Bit); liefert auch die Länge in Samples.
+fn try_identity(w: &[u16], known: &HashSet<u32>) -> Option<(Identity, usize)> {
+    if known.is_empty() || !has_preamble(w) {
+        return None;
+    }
+    let df = (0..5).fold(0u8, |df, k| df << 1 | bit(w, k) as u8);
+    let bytes = match df {
+        5 => 7,
+        21 => 14,
+        _ => return None,
+    };
+    let mut data = [0u8; 14];
+    for k in 0..bytes * 8 {
+        if bit(w, k) {
+            data[k / 8] |= 0x80 >> (k % 8);
+        }
+    }
+    let parity = data[bytes - 3..bytes].iter().fold(0u32, |p, &b| p << 8 | b as u32);
+    let icao = crc24(&data[..bytes - 3]) ^ parity;
+    known.contains(&icao).then(|| {
+        let identity = Identity {
+            icao,
+            squawk: squawk(data[2], data[3]),
+        };
+        (identity, PREAMBLE + 16 * bytes)
+    })
+}
+
 fn try_frame(w: &[u16]) -> Option<([u8; 14], u8)> {
-    let high_min = HIGH.iter().map(|&k| w[k]).min()?;
-    let low_max = LOW.iter().map(|&k| w[k]).max()?;
-    if high_min <= low_max {
+    if !has_preamble(w) {
         return None;
     }
 
@@ -117,7 +173,7 @@ mod tests {
         for &k in &HIGH {
             s[k] = true;
         }
-        for k in 0..BITS {
+        for k in 0..frame.len() * 8 {
             let bit = frame[k / 8] & (0x80 >> (k % 8)) != 0;
             s[PREAMBLE + 2 * k] = bit;
             s[PREAMBLE + 2 * k + 1] = !bit;
@@ -129,6 +185,31 @@ mod tests {
             .iter()
             .flat_map(|&h| if h { [227u8, 127] } else { [127u8, 127] })
             .collect()
+    }
+
+    #[test]
+    fn takes_squawk_only_from_known_aircraft() {
+        // DF5 mit Squawk 0356, die Adresse 0x3C6444 in die Prüfsumme gerechnet
+        let mut frame = [0x28, 0x00, 0x11, 0x6D, 0, 0, 0];
+        let ap = crc24(&frame[..4]) ^ 0x3C6444;
+        frame[4..].copy_from_slice(&ap.to_be_bytes()[1..]);
+        let iq = modulate(&frame);
+
+        let mut d = Demodulator::new();
+        let mut out = Vec::new();
+        d.process(&iq, &mut out);
+        assert!(d.identities.is_empty() && out.is_empty());
+
+        let mut d = Demodulator::new();
+        d.known.insert(0x3C6444);
+        d.process(&iq, &mut out);
+        assert_eq!(
+            d.identities,
+            [Identity {
+                icao: 0x3C6444,
+                squawk: 0o356
+            }]
+        );
     }
 
     #[test]

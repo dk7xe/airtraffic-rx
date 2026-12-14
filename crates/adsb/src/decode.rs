@@ -26,6 +26,8 @@ pub enum Kind {
         track_deg: Option<f64>,
         vrate_fpm: Option<i32>,
     },
+    /// Type Code 28, Subtype 1: Notfall-/Statusmeldung, enthält den Squawk
+    Squawk { squawk: u16 },
     /// Alle anderen Type Codes (noch nicht dekodiert)
     Other { type_code: u8 },
 }
@@ -53,9 +55,24 @@ pub fn decode(frame: &[u8; 14]) -> Option<Message> {
         1..=4 => decode_ident(frame),
         9..=18 | 20..=22 => decode_position(frame, type_code),
         19 => decode_velocity(frame).unwrap_or(Kind::Other { type_code }),
+        28 if frame[4] & 0x07 == 1 => Kind::Squawk {
+            squawk: squawk(frame[5], frame[6]),
+        },
         _ => Kind::Other { type_code },
     };
     Some(Message { df, icao, kind })
+}
+
+/// 13-Bit-Feld mit den Bits C1 A1 C2 A2 C4 A4 X B1 D1 B2 D2 B4 D4 -> Squawk.
+/// Jede Oktalziffer des Ergebnisses ist eine Ziffer des Squawks (Anzeige mit `{:04o}`).
+pub fn squawk(high: u8, low: u8) -> u16 {
+    let field = ((high & 0x1F) as u16) << 8 | low as u16;
+    let digit = |one: u16, two: u16, four: u16| {
+        (field >> one & 1) | (field >> two & 1) << 1 | (field >> four & 1) << 2
+    };
+    let (a, b) = (digit(11, 9, 7), digit(5, 3, 1));
+    let (c, d) = (digit(12, 10, 8), digit(4, 2, 0));
+    a << 9 | b << 6 | c << 3 | d
 }
 
 fn decode_ident(frame: &[u8; 14]) -> Kind {
@@ -157,6 +174,7 @@ impl fmt::Display for Message {
                 track_deg.map(|v| v.round()),
                 vrate_fpm
             ),
+            Kind::Squawk { squawk } => write!(f, "squawk {squawk:04o}"),
             Kind::Other { type_code } => write!(f, "TC{type_code}"),
         }
     }
@@ -172,6 +190,15 @@ mod tests {
         let mut frame = [0u8; 14];
         frame.copy_from_slice(&v);
         decode(&frame).unwrap()
+    }
+
+    #[test]
+    fn decodes_squawk_field() {
+        // Identity-Antwort 2A00516D492B80 (The 1090MHz Riddle / pyModeS): Squawk 0356
+        assert_eq!(squawk(0x51, 0x6D), 0o356);
+        // TC 28, Subtype 1 mit demselben Feld
+        let msg = dec("8D4840D6E1116D00000000000000");
+        assert_eq!(msg.kind, Kind::Squawk { squawk: 0o356 });
     }
 
     #[test]
